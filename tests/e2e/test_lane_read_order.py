@@ -1,0 +1,121 @@
+"""The page's read of the lanes (asked when the event stream opens) and the lane changes that reach the page by the stream or by its own request:
+a read that answers late must not put the lanes it read over a lane change that the page applied after it asked."""
+
+from __future__ import annotations
+
+import re
+
+from playwright.sync_api import APIResponse, Page, Route, expect
+
+from tests.e2e.helpers import Board, eventually
+
+COLLAPSED = re.compile(r"lane--collapsed")
+RENAMED = "Backlog renamed"
+PAGE_SCRIPT = "**/js/tasks/main.js"  # the board page's own script: what asks for the lanes
+
+
+class LaneRead:
+    """Holds the page's first ``GET /api/lanes`` after the server has read the lanes (``route.fetch``), and lets the answer go on request."""
+
+    def __init__(self, page: Page) -> None:
+        self.page = page
+        self.route: Route | None = None
+        self.answer: APIResponse | None = None
+        page.route("**/api/lanes", self._handle)
+
+    def _handle(self, route: Route) -> None:
+        if route.request.method != "GET" or self.route is not None:
+            route.continue_()
+            return
+        self.answer = route.fetch()  # the server reads the lanes now
+        self.route = route  # and the answer is kept back
+
+    def held(self) -> bool:
+        return self.route is not None
+
+    def wait_held(self) -> None:
+        eventually(self.held, True, page=self.page)
+
+    def release(self) -> None:
+        assert self.route is not None and self.answer is not None, "the lane read was not held"
+        self.route.fulfill(response=self.answer)
+        self.flush()
+
+    def flush(self) -> None:
+        """A request of the page that is asked after the held answer went out ends after it: what the page does with the answer is done by then."""
+        self.page.evaluate("fetch('/api/lanes').then((response) => response.json())")
+
+
+def test_a_lane_renamed_while_the_lane_read_is_held_keeps_its_new_name(board: Board) -> None:
+    lane_id = board.lane_id("backlog")
+    read = LaneRead(board.page)
+    board.page.goto(board.base_url)
+    read.wait_held()
+
+    board.api.put(f"/api/lanes/{lane_id}", json={"title": RENAMED}).raise_for_status()
+    expect(board.lane("backlog").locator(".lane__title")).to_have_text(RENAMED)
+    read.release()
+
+    expect(board.lane("backlog").locator(".lane__title")).to_have_text(RENAMED)
+
+
+def test_a_fold_click_while_the_lane_read_is_held_keeps_the_lane_folded(board: Board) -> None:
+    read = LaneRead(board.page)
+    board.page.goto(board.base_url)
+    board.settled()
+    read.wait_held()
+    lane = board.lane("backlog")
+
+    with board.page.expect_response(lambda r: r.request.method == "PUT" and "/api/lanes/" in r.url):
+        lane.locator("[data-lane-collapse]").click()
+    expect(lane).to_have_class(COLLAPSED)
+    read.flush()  # the answer of the page's own change is applied
+    read.release()
+
+    expect(lane).to_have_class(COLLAPSED)
+
+
+def test_an_unfold_click_while_the_lane_read_is_held_keeps_the_lane_unfolded(board: Board) -> None:
+    board.api.put(
+        f"/api/lanes/{board.lane_id('backlog')}", json={"collapsed": True}
+    ).raise_for_status()
+    read = LaneRead(board.page)
+    board.page.goto(board.base_url)
+    board.settled()
+    read.wait_held()
+    lane = board.lane("backlog")
+    expect(lane).to_have_class(COLLAPSED)
+
+    with board.page.expect_response(lambda r: r.request.method == "PUT" and "/api/lanes/" in r.url):
+        lane.locator("[data-lane-collapse]").click()
+    expect(lane).not_to_have_class(COLLAPSED)
+    read.flush()
+    read.release()
+
+    expect(lane).not_to_have_class(COLLAPSED)
+
+
+def test_the_lane_read_shows_a_rename_made_before_the_stream_opened(board: Board) -> None:
+    """No event reaches the page for a change made before its stream opens: the read is what shows it."""
+    lane_id = board.lane_id("backlog")
+    scripts: list[Route] = []
+
+    released: list[bool] = []
+
+    def hold(route: Route) -> None:
+        if released:
+            route.continue_()
+        else:
+            scripts.append(route)
+
+    board.page.route(PAGE_SCRIPT, hold)
+    board.page.goto(board.base_url, wait_until="commit")
+    eventually(lambda: len(scripts) > 0, True, page=board.page)
+    expect(board.lane("backlog").locator(".lane__title")).to_have_text("Backlog")
+
+    board.api.put(f"/api/lanes/{lane_id}", json={"title": RENAMED}).raise_for_status()
+    released.append(True)
+    for route in scripts:
+        route.continue_()
+
+    expect(board.lane("backlog").locator(".lane__title")).to_have_text(RENAMED)

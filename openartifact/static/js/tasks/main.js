@@ -125,13 +125,25 @@ function showLaneHeader(config) {
   rulesDialog.laneHeaderChanged(config);
 }
 
+let lanesShown = 0; // how many times lanes were shown: a read of the lanes stands for the moment it was asked
+
 /** Show the lanes everywhere: board, and the open artifact dialog's lane chip and rail. */
 function showLanes(lanes) {
+  lanesShown += 1;
   board.setLanes(lanes);
   if (artifactDialog.modal.isOpen) {
     const status = artifactDialog.currentStatus();
     artifactDialog.setLane(status, board.laneTitle(status), board.laneHue(status));
   }
+}
+
+/** Ask for the lanes and show the answer, unless lanes were shown since it was asked: an event of a lane change (it carries every lane) or the answer of the
+ * page's own change is newer than a read the server made before that change, and the read must not put the old lanes over it. */
+function readLanes() {
+  const asked = lanesShown;
+  return listLanes().then((lanes) => {
+    if (lanesShown === asked) showLanes(lanes);
+  });
 }
 
 const history = new HistoryTab({
@@ -984,7 +996,7 @@ connectEvents({
     };
     if (first) recoverAtOpen(first, reloads);
     else Object.values(reloads).forEach((reload) => reload());
-    listLanes().then(showLanes).catch(() => {});
+    readLanes().catch(() => {});
     listLaneHeader().then(showLaneHeader).catch(() => {});
     listFields().then(showFields).catch(() => {});
     listRuns().then((runs) => processing.setRuns(runs)).catch(() => {});
