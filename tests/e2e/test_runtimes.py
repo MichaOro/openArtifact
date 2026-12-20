@@ -236,6 +236,40 @@ def test_a_row_with_a_reason_keeps_a_tooltip_on_its_focusable_disabled_button(
     expect(done.locator(".card-label")).to_have_text("Installed 1.19.6")
 
 
+def test_a_row_drawn_again_under_the_focused_button_keeps_the_focus_and_one_tooltip(
+    signed_in: Page, agents_url: str
+) -> None:
+    """The event stream opens (or opens again) after a person has tabbed to the button: the status is read again and the rows are
+    drawn again. The page holds the stream back with ``page.route`` until the button has the focus, which is the order that
+    run 50548265112 of the merge train hit by chance."""
+    page = signed_in
+    held: list[Route] = []
+    page.route("**/api/events", lambda route: held.append(route))
+    blocked = {"can_install": False, "reason": "network off", "reason_code": "network_off"}
+    reads: list[int] = []
+
+    def handle(route: Route) -> None:
+        reads.append(1)
+        route.fulfill(json=[_row("claude_code", **blocked)])
+
+    page.route("**/api/settings/runtimes**", handle)
+    page.goto(f"{agents_url}/settings/personal#runtimes")
+    # the page reads the status again on an open stream only once its forms are built: wait for them, they are the named state
+    expect(page.locator('[data-form="general"] [data-field-key]').first).to_be_attached()
+    install = page.locator('[data-runtime="claude_code"] [data-install]')
+    expect(install).to_have_attribute("aria-disabled", "true")
+    install.focus()
+    expect(page.get_by_role("tooltip")).to_contain_text("The network for agents is off")
+    eventually(lambda: bool(held), True, page=page)
+    assert len(reads) == 1
+    for route in held:
+        route.continue_()  # the stream opens: the page reads the status again and draws the rows again
+    eventually(lambda: len(reads) > 1, True, page=page)
+    expect(page.get_by_role("tooltip")).to_have_count(1)
+    expect(page.get_by_role("tooltip")).to_contain_text("The network for agents is off")
+    expect(install).to_be_focused()
+
+
 def test_while_an_install_runs_the_row_is_busy_and_a_second_order_says_busy(
     signed_in: Page, agents_url: str
 ) -> None:
