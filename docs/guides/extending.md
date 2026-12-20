@@ -510,7 +510,7 @@ too: the dialogs every page carries (`reader`, `help`, `system` of distribution 
 the window rule (`unknown_windows` in `tests/test_window_rule.py`): a manifest window or a named exception. `static/js/main.js`
 stays the one global module of distribution 0 and imports this application's own modules; another distribution brings its module
 as a `ShellAsset` and its files through `assets.static`. `theme.js` (classic and blocking, against a flash of the wrong theme) and
-the `i18n` data block stay fixed in `base_bare.html`.
+the `i18n` head part (`components/head_i18n.html`) stay fixed in `base_bare.html`.
 
 **Services.** The services on `app.state` (the event bus, which is the core's, the artifact service, the engine, the MCP app, ...) are the core slot `app.services`.
 A contribution is `Service(name, build)`; `build(app)` returns the object that is kept as `app.state.<name>`. The host sets

@@ -16,9 +16,9 @@ either publishes the port deliberately (`OPENARTIFACT_BIND`) or, better, puts th
 | **Allow request bodies of at least 8 MiB** | The application's own cap is `OPENARTIFACT_MAX_REQUEST_BYTES` (default 8 MiB, `413`: ten texts of the default content length, 100,000 characters, of the widest UTF-8 are 4 MB). nginx's default `client_max_body_size` is 1 MiB; set it to match, or nginx refuses a long request before the application sees it. |
 | **Do not remove security headers** | The application sends CSP, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy` and, over HTTPS, `Strict-Transport-Security`. |
 | **Terminate TLS** | The cookie is only `Secure` over HTTPS, and the token travels in clear text otherwise. |
-| **Speak HTTP/2 (or HTTP/3) to the browser and keep connections alive** | A page loads about 200 files on a first visit. Over HTTP/1.1 the browser asks for six at a time, so every round trip of the network is paid about thirty times. See [Speed](#speed-what-the-proxy-should-do). |
-| **Compress text answers** (gzip, better also brotli or zstd) | The application does not compress. Scripts, styles, pages and JSON shrink to a quarter of their size; never compress `text/event-stream`. |
-| **Pass the cache headers through unchanged** | Files under `/static/<build>/` are sent with `Cache-Control: public, max-age=31536000, immutable`, every other answer revalidates (`no-cache`). Do not add `expires` or `Cache-Control` of your own. |
+| **Speak HTTP/2 (or HTTP/3) to the browser and keep connections alive** (optional) | A page loads about 200 files on a first visit. Over HTTP/1.1 the browser asks for six at a time, so every round trip of the network is paid about thirty times. See [Speed](#speed-what-the-proxy-should-do). |
+| **Compress text answers** (optional: brotli or zstd) | The application gzips static scripts and styles, pages and JSON itself ([ADR-188](../architecture/adr/188-static-files-are-served-before-the-middleware-stack-precompressed.md)); a proxy that adds brotli gains a little more, one that compresses again does no harm (an answer with a `Content-Encoding` is left alone). Never compress `text/event-stream`. |
+| **Pass the cache headers through unchanged** | Files under `/static/<build>/` are sent with `Cache-Control: public, max-age=31536000, immutable`, every other answer is `no-store`. Do not add `expires` or `Cache-Control` of your own. |
 
 ## Settings in `deploy/.env`
 
@@ -137,14 +137,17 @@ scripts and styles come from the browser's cache for good (`/static/<build>/...`
 proxy adds:
 
 - **HTTP/2** lets the browser ask for all files at once over one connection. Without it the browser opens six connections and each file waits for a free one.
-- **Compression** shrinks the text to about 30 % (gzip) or 27 % (brotli). It matters on a slow link and when the page and the data are asked for again.
+- **Compression** shrinks the text to about 30 % (gzip) or 27 % (brotli). The application does it itself now (gzip), so it is no longer a reason for a proxy; brotli in the proxy adds a few percent.
 - **Keep-alive** towards the application (`proxy_http_version 1.1` and an empty `Connection` header in the nginx snippet) saves a connection set-up per request.
 - **No buffering of `/api/events`** and a read timeout longer than the 15 seconds between its pings.
 - **Caching in the proxy** is not needed, since the browser keeps the versioned files. If you add a cache anyway, cache `/static/<build>/` only and leave
   every other path alone: the page and the API answers are per user and per moment.
 
-The application does not compress itself: behind a proxy that does, a second compression would only cost processor time of the one process that also runs the
-board, and a proxy knows the client's `Accept-Encoding` and the types to leave out (the event stream).
+Since [ADR-188](../architecture/adr/188-static-files-are-served-before-the-middleware-stack-precompressed.md) the application compresses itself: the files of
+`/static/<build>/` are gzipped once at start and answered before the middleware stack, pages and JSON of 1 KiB and more are gzipped per answer, and the
+event stream never. Without a proxy, for example through an SSH tunnel, that is all the compression there is. A proxy in front stays optional: it
+gives HTTP/2 (a browser speaks HTTP/2 only over TLS, there is no cleartext h2c in browsers, so h2 needs the proxy's certificate and a plain `http://` URL
+stays HTTP/1.1), and it need not compress. The table below was measured before the application compressed; read its "no compression" rows as the old behaviour.
 
 Measured with a local copy of a real board (120 cards), the nginx snippet above, a self-signed certificate on loopback, and Chromium that adds 40 ms to every
 request (median of 5 loads, until the cards or nodes are in the page; the first load of a fresh browser profile, so the file cache is empty; the last three columns add a 10 Mbit/s link):
@@ -169,17 +172,17 @@ curl -sI https://oa.example.com/                          # 303 to /login (token
 curl -sI -H 'Host: other.example' http://127.0.0.1:2909/  # 400 Invalid host header (ALLOWED_HOSTS set)
 ```
 
-Compression, protocol and cache headers (a gateway that does not compress shows no `content-encoding` line; the event stream must show none either):
+Compression, protocol and cache headers (the application answers `content-encoding: gzip` and `vary: accept-encoding` for static text and for pages and JSON of 1 KiB and more; the event stream must show none):
 
 ```bash
-curl -sI --compressed -H 'Accept-Encoding: gzip' https://oa.example.com/static/js/theme.js | grep -iE 'content-encoding|vary|cache-control'
+curl -sI -H 'Accept-Encoding: gzip' https://oa.example.com/static/<build>/js/theme.js | grep -iE 'content-encoding|vary|cache-control'
 curl -sI -H 'Accept-Encoding: br' https://oa.example.com/ | grep -iE 'content-encoding|vary'      # br when the proxy has a brotli module, else gzip
 curl -sI --http2 https://oa.example.com/health | head -1                                         # HTTP/2 200
 curl -s -N -m 20 -D - -o /dev/null -H 'Accept-Encoding: gzip' https://oa.example.com/api/events   # with the token: content-type text/event-stream, no content-encoding
 ```
 
 The versioned files (`/static/<build>/...`; the build is in the page's source) answer `cache-control: public, max-age=31536000, immutable`, the page and the API
-`no-cache` or none.
+`no-store`. A logout (`POST /logout`) also carries `Clear-Site-Data: "cache"`; keep it.
 
 After signing in, the browser's cookie list shows `__Host-oa_session` with `Secure` and `HttpOnly`.
 

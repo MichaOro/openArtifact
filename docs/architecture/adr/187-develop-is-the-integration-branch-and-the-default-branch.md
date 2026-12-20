@@ -6,7 +6,7 @@
 **Superseded by:** —  
 **Amends:** —  
 **Amended by:** —  
-**Implemented in:** `.github/workflows/ci.yml`, `codeql.yml`, `audit.yml`, `pr-build.yml`, `quarantine.yml` (triggers), the ruleset of the repository (it names `main` and the default branch), `.github/CONTRIBUTING.md`, `docs/guides/CI-CD.md`  
+**Implemented in:** `.github/workflows/ci.yml`, `codeql.yml`, `audit.yml`, `pr-build.yml`, `quarantine.yml` (triggers), `.github/workflows/prune-branches.yml` and `tools/prune_merged_branches.py` (update of 2026-12-20), the ruleset of the repository (it names `main` and the default branch), `.github/CONTRIBUTING.md`, `docs/guides/CI-CD.md`  
 **Affected chapters:** guide [CI/CD](../../guides/CI-CD.md), [contributing](../../../.github/CONTRIBUTING.md)
 
 ### 1. Title
@@ -39,3 +39,19 @@ Decision 2 says how `main` changes: by a pull request from `develop`. Since the 
 ## Update (2026-12-19): the nightly run tests `main` with the `ci.yml` of `develop`
 
 A scheduled run starts from the file on the default branch (decision 3), and `full.yml` calls `ci.yml` by its path (`uses: ./.github/workflows/ci.yml`), which GitHub reads from the same commit. So every branch of the nightly run, `main` included, is tested by the jobs of the `ci.yml` of `develop`, each job on the files of the branch's own commit. Before this record the same held for every other branch, tested by the `ci.yml` of `main` (the job `trigger` runs a tool of the calling commit for that reason, `tests/test_workflows_tiers.py`); now it holds for `main`, which is behind `develop` between two releases. A change of `ci.yml` that needs a file `main` does not have yet (a new tool, a new list) turns `main` red in the nightly run until the next release, so such a change has to work with the files of `main` too. The [CI/CD guide](../../guides/CI-CD.md#nightly-full-run) says it at the nightly run. Found by the review of the pull request from `develop` into `main` (`/code-review`).
+
+## Update (2026-12-20): a branch is deleted automatically only once its content is in `main`
+
+Decision 1 sends pull requests into `develop`, so a branch is merged long before its content reaches `main`. The setting of the repository *Automatically delete head branches* would delete it at that first merge, with the content in `develop` only: should `develop` be reset or a merge be reverted before the release, the content would have no branch left. Because an automatism must exclude a loss of data, the setting **stays off** and must not be switched on. Instead `.github/workflows/prune-branches.yml` runs after every push to `main` (and by hand, with `dry_run` true by default) and `tools/prune_merged_branches.py` deletes a branch only when all of these hold, each checked on the head SHA that GitHub reports for the branch:
+
+1. it is not `main`, not `develop`, not a `release-please--*` branch and not protected;
+2. no open pull request has it as head or as base;
+3. a merged pull request of this repository (not of a fork) had it as head and its head SHA is that SHA: a branch with new commits after its merge, or a new branch with an old name, is kept;
+4. that SHA is an ancestor of the head of `origin/main` fetched in the run (`git merge-base --is-ancestor`; exit 1 keeps the branch, any other exit keeps it and is an error of that branch);
+5. the deletion is conditional on that SHA (`git push --force-with-lease=refs/heads/<branch>:<SHA>`), so a branch that moved after the check stays.
+
+If the branches, the open pull requests or the head of `main` cannot be read completely, the run deletes nothing and fails. The job summary lists every branch with the pull request it matched and what happened; a deleted branch is named with its full SHA, and the *Restore branch* button of the merged pull request brings it back. Every deletion is also written the moment it happens, as one line on standard output and one line in the job summary with the branch name and the full SHA, so a run that is cancelled or times out after some deletions still leaves them; names are written as escaped HTML code elements, so a branch name cannot change the markdown of the summary.
+
+A live run happens only from `main`: the workflow's `DRY_RUN` is `false` only on `refs/heads/main`, and the script itself treats a run on any other ref (`GITHUB_REF`) as a dry run whatever its input says and says so in the summary. A run of the workflow on another branch therefore cannot delete, and only the reviewed copy of the script on `main` can.
+
+What is known and what is not: the first run after the release that brings the workflow into `main` is *expected* to delete the branches of merged pull requests that are in `main` by then; this is an expectation until that run has happened. A branch merged by squash or rebase is never deleted by these rules, because its head is not in `main` (rule 4); it stays for manual cleanup.

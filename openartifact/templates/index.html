@@ -18,10 +18,10 @@
 <div class="action-row action-row--slim">
 {% for part in region('openartifact.board.toolbar') %}{% include part.template %}
 {% endfor %}</div>
-<div class="archive-view" data-archive-view hidden></div>
+<div class="archive-view" data-archive-view data-total="{{ archive.total }}" data-page-size="{{ archive.page_size }}" hidden></div>
 <div class="board" role="group" aria-label="{{ t('index.kanban_board') }}" aria-busy="true"{# until the cards are drawn (tasks/board.js) #}>
     {% for board_lane in lanes %}
-    {{ lane(board_lane.title, board_lane.id, count=board_lane.artifact_count, hue=board_lane.hue, style=board_lane.style, collapsed=board_lane.collapsed) }}
+    {{ lane(board_lane.title, board_lane.id, count=board_lane.visible_count, hue=board_lane.hue, style=board_lane.style, collapsed=board_lane.collapsed, paint=lane_paints.get(board_lane.id), strip=board_lane.strip) }}
     {% endfor %}
 </div>
 

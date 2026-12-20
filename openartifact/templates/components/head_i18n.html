@@ -1,0 +1,5 @@
+    {# The dictionary of the page's language (ADR-056, ADR-190). The texts are one file per language under the build, cached for ever and
+       fetched while the page is parsed (the preload); static/js/i18n.js waits for it before any module runs, so no key is ever shown.
+       The block is data, not a script, so the strict CSP leaves it alone: the language, the languages that exist, the URL of the file. #}
+    <link rel="preload" as="fetch" crossorigin="anonymous" href="{{ dictionary_url() }}">
+    <script type="application/json" id="i18n">{{ i18n_json() }}</script>

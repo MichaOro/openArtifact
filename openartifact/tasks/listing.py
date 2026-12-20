@@ -29,6 +29,9 @@ RELATIONS = ("has_parent", "no_parent", "has_children")
 SORTS = ("archived_at", "title", "created_at", "number")
 DEFAULT_ORDER = {"archived_at": "desc", "title": "asc", "created_at": "desc", "number": "desc"}
 
+#: ``lanes=expanded``: only the cards of the lanes the board shows open.
+EXPANDED = "expanded"
+
 _HASHED = re.compile(r"#([0-9]+)")
 _DIGITS = re.compile(r"[0-9]+")
 
@@ -46,6 +49,10 @@ class CardQuery:
     stage: str | None = None
     archived_since: datetime | None = None
     archived_until: datetime | None = None
+    #: ``expanded``: only the cards of the lanes that are not folded (the board's first load).
+    lanes: str | None = None
+    #: Only the cards of this lane, by its id (the lane a folded lane is opened to).
+    lane: str | None = None
 
     @property
     def search(self) -> str:

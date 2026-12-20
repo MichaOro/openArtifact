@@ -11,6 +11,7 @@ from fastapi import FastAPI
 
 from openartifact import process_lock
 from openartifact.agents import tool_slot
+from openartifact.api.hardening import HostCheck, SecurityHeaders
 from openartifact.config import Settings, get_settings
 from openartifact.distribution import NAME as DIST_NAME
 from openartifact.distribution import build_core, forms_of, read_layout_file_of
@@ -25,9 +26,17 @@ from openartifact.relay.server import relay_listening
 from openartifact.relay.tokens import RelayRecord
 from openartifact.version import __version__
 from openartifact.web.assets import install_assets, static_files
+from openartifact.web.generated import GeneratedFiles
+from openartifact.web.i18n_assets import generate_dictionaries
 from openartifact.web.navigation import build_registry
 from openartifact.web.routes import templates as web_templates
 from openartifact.web.static import ModuleGraph, StaticUrls, fingerprint
+from openartifact.web.static_fast import (
+    FingerprintedStatic,
+    StaticFirst,
+    StaticFirstApp,
+    StaticIndex,
+)
 from openartifact_core import (
     FailClosedError,
     build_services,
@@ -118,7 +127,7 @@ def _assemble(settings: Settings, refuse: dict[str, str]) -> FastAPI:
                 async with relay_listening(settings, on_refused=_relay_refusal(app)):
                     yield
 
-    app = FastAPI(
+    app = StaticFirstApp(
         title="OpenArtifact",
         version=__version__,
         lifespan=lifespan,
@@ -140,7 +149,10 @@ def _assemble(settings: Settings, refuse: dict[str, str]) -> FastAPI:
     # translations and templates of the distributions are installed now; their static directories are mounted below
     asset_dirs = install_assets(app.state.core, web_templates)
     # the build of the static files, read once: every URL a page names is /static/<build>/..., cached for ever (web/static.py)
-    static_urls = StaticUrls(fingerprint(asset_dirs, fallback=__version__))
+    # the files made at start (the dictionaries, ADR-190) enter the build: a release that changes only a translation changes the URLs
+    generated = GeneratedFiles()
+    generate_dictionaries(generated)
+    static_urls = StaticUrls(generated.build(fingerprint(asset_dirs, fallback=__version__)))
     web_templates.env.globals["static_url"] = static_urls
     setattr(app, "_static_urls", static_urls)  # noqa: B010
     # the hints that let the browser fetch the modules of a page as one flat set (the files can change while the server runs in development)
@@ -196,10 +208,18 @@ def _assemble(settings: Settings, refuse: dict[str, str]) -> FastAPI:
 
     # ── Static assets (CSS / JS of the web UI) ─────────────────────
     static = static_files(
-        asset_dirs, build=static_urls.build, immutable=not settings.debug
+        asset_dirs, build=static_urls.build, immutable=not settings.debug, generated=generated
     )  # the static directories of the distributions under one prefix
     if static is not None:
         app.mount("/static", static, name="static")
+        # the files of the current build answered before the middleware stack, behind the guards a static file still needs (ADR-188).
+        # In development the files change after the build was read: the mount serves them from disk, and the index holds only the
+        # generated files, which exist nowhere else.
+        guarded = SecurityHeaders(
+            HostCheck(FingerprintedStatic(), settings.effective_host_list), settings
+        )
+        indexed = [] if settings.debug else asset_dirs
+        app.static_first = StaticFirst(StaticIndex(indexed, static_urls.build, generated), guarded)
 
     return app
 

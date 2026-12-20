@@ -10,7 +10,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Query, Response, status
+from fastapi import APIRouter, Query, Request, Response, status
 
 from openartifact.api.activity import build_activity_router
 from openartifact.api.card_watch import build_card_watch_router
@@ -23,6 +23,7 @@ from openartifact.api.contract import (
 )
 from openartifact.api.deps import IdempotencyKey, ServiceDep, api_key
 from openartifact.api.schemas import DeletedCount
+from openartifact.api.status_cache import invalidate_storage
 from openartifact.comments.service import author_of
 from openartifact.engine.flow_schemas import ExecutionFlow
 from openartifact.engine.neighbour_schemas import ExecutionPosition
@@ -33,6 +34,7 @@ from openartifact.engine.schemas import (
     ExecutionStepRead,
     RunContextRead,
 )
+from openartifact.exceptions import ArtifactError
 from openartifact.models import CreatedBy
 from openartifact.tasks.listing import CardQuery
 from openartifact.tasks.schemas import TaskCreate, TaskRead, TaskUpdate
@@ -56,7 +58,8 @@ LIST_DESCRIPTION = (
     "from, a name or an id; ``deleted`` for a lane that no longer exists), ``state`` (a name or an id), ``relation`` (``has_parent``, "
     "``no_parent``, ``has_children``), ``pipeline`` (an id, URL name or name; ``none`` for no pipeline) with ``stage`` (an id or a name of "
     "its stages), ``archived_since`` and ``archived_until`` (both included); a name that stands for nothing is 422 with what there is. "
-    "``sort`` also ``created_at`` and ``number`` (newest and highest first without ``order``)."
+    "``sort`` also ``created_at`` and ``number`` (newest and highest first without ``order``). ``lanes=expanded`` keeps the cards of the lanes that "
+    "are not folded; ``lane`` (a lane's id) keeps the cards of that one lane (404 for an id that is no lane); the two together are 422."
 )
 
 
@@ -65,7 +68,7 @@ LIST_DESCRIPTION = (
     response_model=list[TaskRead],
     summary="List tasks",
     description=LIST_DESCRIPTION,
-    responses=errors(422),
+    responses=errors(404, 422),
 )
 async def list_tasks(
     service: ServiceDep,
@@ -144,8 +147,24 @@ async def list_tasks(
             description="Only the cards archived at or before this moment (ISO 8601; without a zone: UTC)."
         ),
     ] = None,
+    lanes: Annotated[
+        Literal["expanded"] | None,
+        Query(
+            description="``expanded``: only the cards of the lanes the board shows open (not folded), in board order. Not with ``lane``."
+        ),
+    ] = None,
+    lane: Annotated[
+        str | None,
+        Query(
+            description="Only the cards of this lane (its id), in board order; 404 for an id that is no lane. Not with ``lanes``."
+        ),
+    ] = None,
 ) -> list[TaskRead]:
+    if lanes is not None and lane is not None:
+        raise ArtifactError(422, "Give either lanes or lane, not both.")
     query = CardQuery(
+        lanes=lanes,
+        lane=lane,
         q=q,
         from_lane=from_lane,
         state=state,
@@ -253,10 +272,11 @@ async def update_task(task_id: str, payload: TaskUpdate, service: ServiceDep) ->
     summary="Delete a task",
     responses=errors(404, 422, 409, write=True),
 )
-async def delete_task(task_id: str, service: ServiceDep) -> Response:
+async def delete_task(task_id: str, service: ServiceDep, request: Request) -> Response:
     """Delete a task (not while it is processed). Publishes ``task.deleted``; its children become
     parentless (resync)."""
     await service.delete(task_id)
+    invalidate_storage(request.app.state.cache)  # its executions go with it (ADR-192)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -288,10 +308,14 @@ async def list_executions(
     summary="Delete the finished executions of a task",
     responses=errors(404, 422, write=True),
 )
-async def clear_executions(task_id: str, service: ServiceDep) -> DeletedCount:
+async def clear_executions(task_id: str, service: ServiceDep, request: Request) -> DeletedCount:
     """Delete every finished execution of the artifact; a running one stays. Returns ``{"deleted": n}``.
     Publishes ``execution.deleted`` for each."""
-    return DeletedCount(deleted=await service.clear_executions(task_id, author_of("user")))
+    deleted = await service.clear_executions(task_id, author_of("user"))
+    invalidate_storage(
+        request.app.state.cache
+    )  # the storage status counts these executions (ADR-192)
+    return DeletedCount(deleted=deleted)
 
 
 @router.get(
@@ -390,8 +414,11 @@ async def get_agent_turns(
     summary="Delete an execution of a task",
     responses=errors(404, 422, 409, write=True),
 )
-async def delete_execution(task_id: str, execution_id: str, service: ServiceDep) -> Response:
+async def delete_execution(
+    task_id: str, execution_id: str, service: ServiceDep, request: Request
+) -> Response:
     """Delete one execution with its steps; 409 while it is running, 404 if unknown.
     Publishes ``execution.deleted``."""
     await service.delete_execution(task_id, execution_id, author_of("user"))
+    invalidate_storage(request.app.state.cache)  # the storage status counts its data (ADR-192)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

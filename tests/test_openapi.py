@@ -72,6 +72,7 @@ GET /api/actions/{graph_id} -> GraphDetail
 GET /api/actions/{graph_id}/changes -> ChangePage
 GET /api/actions/{graph_id}/check -> PublishCheck
 GET /api/actions/{graph_id}/contract -> GraphContract
+GET /api/actions/{graph_id}/contracts -> GraphContracts
 GET /api/actions/{graph_id}/neighbours -> GraphNeighbours
 GET /api/actions/{graph_id}/nodes/{node_id}/last-result -> LastResult
 GET /api/actions/{graph_id}/uses -> GraphUses
@@ -89,6 +90,7 @@ GET /api/assistant/sessions -> SessionSummary[]
 GET /api/assistant/sessions/{session_id} -> SessionTranscript
 GET /api/board/labels -> LabelsRead
 GET /api/board/lane-header -> LaneHeaderRead
+GET /api/board/manifest -> BoardManifest
 GET /api/board/rules -> RulesAnswer
 GET /api/board/rules/deletions -> DeletionRead[]
 GET /api/board/sort -> SortRead
@@ -121,6 +123,7 @@ GET /api/pipelines/{graph_id} -> GraphDetail
 GET /api/pipelines/{graph_id}/changes -> ChangePage
 GET /api/pipelines/{graph_id}/check -> PublishCheck
 GET /api/pipelines/{graph_id}/contract -> GraphContract
+GET /api/pipelines/{graph_id}/contracts -> GraphContracts
 GET /api/pipelines/{graph_id}/neighbours -> GraphNeighbours
 GET /api/pipelines/{graph_id}/nodes/{node_id}/last-result -> LastResult
 GET /api/pipelines/{graph_id}/stages -> ChainEntryRead[]
@@ -139,6 +142,7 @@ GET /api/secrets -> SecretRead[]
 GET /api/secrets/{name}/uses -> SecretUse[]
 GET /api/security-events -> SecurityEventRead[]
 GET /api/security-events/refusals -> RefusalsRead
+GET /api/session -> -
 GET /api/sessions -> SessionRead[]
 GET /api/settings/assistant -> AssistantRead
 GET /api/settings/assistant/options -> AssistantOptionsRead

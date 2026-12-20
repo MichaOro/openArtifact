@@ -26,6 +26,17 @@ export function resolve(own = {}, fallback = {}) {
 }
 
 /**
+ * The state of a header as the server drew it (templates/components/lane.html): the configured elements (`data-lane-shown`, a space-separated list;
+ * `undefined` is every element, as in the empty lane template), whether a rule orders the lane and whether it is collapsed. The header starts from it,
+ * so its first fit draws what the page already shows and the answers of the API (the same values) change nothing.
+ * @param {string|undefined} listed @param {boolean} sorted @param {boolean} collapsed
+ */
+export function renderedState(listed, sorted, collapsed) {
+  const names = listed === undefined ? ELEMENTS : listed.split(" ");
+  return { shown: Object.fromEntries(ELEMENTS.map((key) => [key, names.includes(key)])), sorted, collapsed };
+}
+
+/**
  * The elements that exist in the header at all: the ones that are configured (the sort mark also needs a sorted lane). A collapsed lane has
  * its expand arrow and the card count, whatever is configured: it can never get stuck, and the strip always says how many cards the lane holds.
  * @param {{shown: Record<string, boolean>, sorted: boolean, collapsed: boolean}} state

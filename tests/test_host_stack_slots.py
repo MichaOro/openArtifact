@@ -33,6 +33,7 @@ from openartifact_core import (
 
 MIDDLEWARE = [
     "security-headers",
+    "compression",  # ADR-188: gzip for pages and JSON, at 150
     "host-check",
     "body-limit",
     "cross-site-guard",
@@ -85,7 +86,7 @@ def test_distribution_0_contributes_its_stack_in_hundreds() -> None:
     core = build_core()
     middleware = core.contributions(MIDDLEWARE_SLOT)
     assert [c.key for c in middleware] == MIDDLEWARE
-    assert [c.order for c in middleware] == [100, 200, 300, 400, 500, 550, 600]
+    assert [c.order for c in middleware] == [100, 150, 200, 300, 400, 500, 550, 600]
     handlers = core.contributions(ERROR_HANDLERS_SLOT)
     assert [c.key for c in handlers] == [
         "validation",
@@ -110,7 +111,7 @@ def test_distribution_0_contributes_its_stack_in_hundreds() -> None:
 def test_the_four_slots_show_in_the_introspection() -> None:
     slots = {s["name"]: s for s in build_core().describe()["slots"]}
     for name, value, count in (
-        (MIDDLEWARE_SLOT, "Middleware", 7),
+        (MIDDLEWARE_SLOT, "Middleware", 8),
         (ERROR_HANDLERS_SLOT, "ErrorHandler", 5),
         (TASKS_SLOT, "BackgroundTask", 4),
     ):
@@ -132,6 +133,7 @@ def test_a_middleware_of_another_distribution_wraps_the_stack_where_its_number_s
     assert names == [
         "Stamp",
         "SecurityHeaders",
+        "CompressResponses",  # ADR-188: at 150
         "HostCheck",
         "BodyLimit",
         "CrossSiteGuard",

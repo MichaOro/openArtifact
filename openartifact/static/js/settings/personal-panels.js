@@ -11,11 +11,11 @@ import { BUILTIN_TABS } from "./personal-tabs.js";
 export { TABS_SLOT } from "./personal-tabs.js";
 
 /**
- * @param {{banner: object, tabs: object, fromHash: Function, document?: Document}} deps the page's alert bar, its tabs and the
- *   function that names the tab the address asks for
+ * @param {{banner: object, tabs: object, fromHash: Function, onStorageStatus?: Function, document?: Document}} deps the page's alert bar,
+ *   its tabs, the function that names the tab the address asks for and the one that hears the storage status when it was read
  * @returns {Object<string, Function>} the factory of each built-in tab, by its key; what a factory builds is kept in `panels`
  */
-export function panelFactories({ banner, tabs, fromHash, panels = {}, document: doc = globalThis.document }) {
+export function panelFactories({ banner, tabs, fromHash, panels = {}, onStorageStatus, document: doc = globalThis.document }) {
   /** A tab the installation hides (ADR-131, addendum 19) has no panel in the page: nothing is built for it (`null`), the page skips it. */
   const at = (selector, make) => {
     const element = doc.querySelector(selector);
@@ -23,7 +23,12 @@ export function panelFactories({ banner, tabs, fromHash, panels = {}, document: 
   };
   const factories = {
     general: () => undefined, // the form of this tab is the page's own (the manifest `personal`)
-    storage: () => (panels.storage = at("[data-storage-panel]", (element) => new StoragePanel(element))),
+    storage: () => {
+      /** The Storage tab: its status is a scan of the database, so it is read when the tab is shown, not when the page opens. */
+      panels.storage = at("[data-storage-panel]", (element) => new StoragePanel(element, { onStatus: onStorageStatus }));
+      tabs.whenShown("storage", () => panels.storage?.ensure());
+      return panels.storage;
+    },
     execution: () => {
       /** The Execution tab: the run limits, one request with an explicit Save (their own endpoint, not the auto-saved personal settings). */
       panels.limits = at("#st-panel-execution", (element) => new RunLimitsPanel(element, { banner }));
@@ -31,7 +36,8 @@ export function panelFactories({ banner, tabs, fromHash, panels = {}, document: 
       return panels.limits;
     },
     runtimes: () => {
-      /** The Runtimes tab is the operator's: it shows once the status could be read, and is gone again for an answer 403 (`#runtimes` then opens General). */
+      /** The Runtimes tab is the operator's: the server renders it visible for the operator only (nothing changes after the first paint), its
+       * status is read when the tab is opened, and an answer 403 (a role the page did not know) hides it again (`#runtimes` then opens General). */
       panels.runtimes = at(
         "[data-runtimes-panel]",
         (element) =>
@@ -39,11 +45,16 @@ export function panelFactories({ banner, tabs, fromHash, panels = {}, document: 
             banner,
             onAvailable: (available) => {
               tabs.setVisible("runtimes", available);
-              if (available) tabs.select(fromHash(), { notify: false });
+              if (!available) tabs.select(fromHash(), { notify: false });
             },
           }),
       );
-      panels.runtimes?.load();
+      let asked = false;
+      tabs.whenShown("runtimes", () => {
+        if (asked) return;
+        asked = true;
+        panels.runtimes?.load();
+      });
       return panels.runtimes;
     },
     assistant: () => {

@@ -5,15 +5,25 @@
    lane that is added while the page is open, so server and browser build the same markup.
    A lane that holds cards gets a few quiet placeholders (`lane__loading`, aria-hidden) so it is not shown as empty while its cards are on their
    way; the board removes them when it has drawn the cards. #}
-{% macro lane(title, id, count=0, hue=1, style="normal", collapsed=False) -%}
-<section class="lane glass{% if style == 'finished' %} lane--finished{% endif %}{% if collapsed %} lane--collapsed{% endif %}" aria-labelledby="lane-{{ id }}-title" data-lane="{{ id }}" data-lane-hue="{{ hue }}">
+{% macro lane(title, id, count=0, hue=1, style="normal", collapsed=False, paint=None, strip=None) -%}
+{%- set icons = strip_icons(strip) if strip is not none else none -%}
+{#- What the header shows is known here, so it is drawn once (no element is added, removed or moved after the first paint): `paint` is the lane's
+    LanePaint (tasks/lane_paint.py): the elements its configuration allows and whether a sort rule orders it; none (the empty template) is the default. A
+    collapsed lane has only its count, its expand arrow and its menu. The script reads it back (`data-lane-shown`, `data-lane-sorted`) and only measures
+    the room (the fold popup, lane-header.js). -#}
+{%- set shown = paint.shown if paint else none -%}
+{%- set show_count = collapsed or shown is none or shown.count -%}
+{%- set show_add = not collapsed and (shown is none or shown.add) -%}
+{%- set show_collapse = collapsed or shown is none or shown.collapse -%}
+{%- set show_sort = not collapsed and paint and paint.sorted and shown.sort -%}
+<section class="lane glass{% if style == 'finished' %} lane--finished{% endif %}{% if collapsed %} lane--collapsed{% endif %}{% if paint and paint.sorted %} lane--sorted{% endif %}" aria-labelledby="lane-{{ id }}-title" data-lane="{{ id }}" data-lane-hue="{{ hue }}"{% if shown is not none %} data-lane-shown="{% for key in ['count', 'sort', 'add', 'collapse'] if shown[key] %}{{ key }}{{ ' ' if not loop.last }}{% endfor %}"{% endif %}{% if paint and paint.sorted %} data-lane-sorted{% endif %}>
     <button type="button" class="lane__grip" data-lane-grip tabindex="-1" aria-label="{{ t('lane.move_title', title=title) }}" title="{{ t('lane.move') }}">{{ icon("grip") }}</button>
-    <header class="lane__header">
-        <h2 class="lane__title" id="lane-{{ id }}-title"><span class="lane__name" data-lane-name title="{{ title }}">{{ title }}</span></h2>
+    <header class="lane__header" data-lane-header="inline">
+        <h2 class="lane__title" id="lane-{{ id }}-title"><span class="lane__name" data-lane-name title="{{ title }}"{% if collapsed %} inert{% endif %}>{{ title }}</span></h2>
         <span class="lane__tools" data-lane-tools>
-            <span class="lane__count" aria-label="{{ plural('count.artifact', count) }}">{{ count }}</span>
-            <button type="button" class="icon-button icon-button--sm lane__sort" data-lane-sort hidden aria-haspopup="dialog">{{ icon("sort") }}</button>
-            <button type="button" class="icon-button icon-button--sm lane__add" data-create-task
+            <span class="lane__count"{% if not show_count %} hidden{% endif %} aria-label="{{ plural('count.artifact', count) }}">{{ count }}</span>
+            <button type="button" class="icon-button icon-button--sm lane__sort" data-lane-sort{% if not show_sort %} hidden{% endif %}{% if paint and paint.sorted %} aria-label="{{ t('sort.sorted') }}" title="{{ t('sort.sorted') }}"{% endif %} aria-haspopup="dialog">{{ icon("sort") }}</button>
+            <button type="button" class="icon-button icon-button--sm lane__add" data-create-task{% if not show_add %} hidden{% endif %}
                     data-lane-id="{{ id }}" data-lane-title="{{ title }}"
                     aria-haspopup="dialog" aria-label="{{ t('tasks.board.add_artifact_title', title=title) }}" title="{{ t('lane.add_artifact') }}">
                 {{ icon("plus") }}
@@ -26,13 +36,13 @@
                     aria-haspopup="menu" aria-expanded="false" aria-label="{{ t('tasks.board.options_lane_title', title=title) }}" title="{{ t('lane.lane_options') }}">
                 {{ icon("more") }}
             </button>
-            <button type="button" class="icon-button icon-button--sm lane__collapse" data-lane-collapse
-                    aria-expanded="true" aria-label="{{ t('lane.collapse_title', title=title) }}" title="{{ t('lane.collapse') }}">
+            <button type="button" class="icon-button icon-button--sm lane__collapse" data-lane-collapse{% if not show_collapse %} hidden{% endif %}
+                    aria-expanded="{{ 'false' if collapsed else 'true' }}" aria-label="{{ t('lane.expand_title' if collapsed else 'lane.collapse_title', title=title) }}" title="{{ t('lane.expand') if collapsed else t('lane.collapse') }}">
                 {{ icon("chevrons-left") }}
             </button>
         </span>
     </header>
-    <ul class="lane__strip" data-lane-strip aria-label="{{ t('lane.strip_title', title=title) }}" hidden></ul>
+    <ul class="lane__strip" data-lane-strip aria-label="{{ t('lane.strip_title', title=title) }}"{% if not collapsed %} hidden{% endif %}{% if icons %} style="--id-cols: {{ icons.cols }}; --id-rows: {{ icons.rows }}"{% endif %}>{% if icons %}{% for icon_ in icons.icons %}<li class="card-id-icon__entry" data-task-id="{{ icon_.id }}"><button type="button" class="card-id-icon" aria-haspopup="dialog" data-shape="{{ icon_.shape }}" title="#{{ icon_.number }}" aria-label="{{ t('lane.card_icon_untitled', number='#' ~ icon_.number) }}">{% for mark, digits in icon_.lines %}<span class="card-id-icon__row"><span class="card-id-icon__mark">{{ mark }}</span><span class="card-id-icon__digits">{{ digits }}</span></span>{% endfor %}</button></li>{% endfor %}{% endif %}</ul>
     <ul class="lane__cards" aria-label="{{ t('tasks.board.lane_artifacts', title=title) }}"></ul>
     <p class="empty-state">{{ icon("inbox") }}<span>{{ t('lane.no_artifacts_yet') }}</span></p>
     <p class="lane__nomatch" data-lane-nomatch hidden>{{ t('board.search.no_match') }}</p>

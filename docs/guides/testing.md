@@ -550,6 +550,69 @@ A test that is slow for a good reason carries `@pytest.mark.slow(reason="waits f
 named. The reason is required: `slow` without one (or with an empty one) is an error of the collection. Make a slow test
 cheaper first (a template database, no fixed sleep, [Waiting](#waiting)); the marker is for the one that cannot be.
 
+## Performance budgets
+
+Counted, never timed ([ADR-189](../architecture/adr/189-performance-budgets-are-counted-not-timed.md)). The ceilings are in
+`tests/perf_budget.json`; the tests (core tier, in process, no browser) are `tests/test_perf_budget_sql.py` (SQL statements per
+request, counted with `before_cursor_execute` by the fixture `sql_counter`, and the same statements for 3 and 30 rows for the flat
+endpoints), `tests/test_perf_budget_pages.py` (modules, bytes and import depth of the module graph of each main page, and the size of
+its HTML), `tests/test_perf_budget_wire.py` (the gzip bytes on the wire, [below](#wire-budgets)) and `tests/test_perf_budget_rules.py` (the rules of the file).
+
+- A **failure names the key** and both numbers. Make the change cheaper, or raise the ceiling on purpose and give the reason in the
+  commit message.
+- A pull request that **makes a value smaller lowers its ceiling in the same pull request**: the test fails when a ceiling is more
+  than the headroom (10 percent for statements, 5 percent for modules, bytes and HTML, rounded up) above the value.
+- A new page or endpoint needs a key in the file (the failure prints today's value). A list that asks once per row (N+1) has a
+  ceiling only; the change that makes it flat adds the test of independence to `FLAT` in `tests/test_perf_budget_sql.py`.
+- An endpoint behind the server cache (`openartifact/cache/`, ADR-192) has its cold call in `FLAT` and its warm call (0 statements) in
+  `WARM`; a test that reads such an endpoint twice clears its namespace in between (`app.state.cache.clear(namespace)`).
+- Wall-clock timings are a manual or nightly report and never fail a test.
+- **Lazy edges and chunks.** `ModuleGraph` tells a static import from an `import("./x.js")` with a literal specifier. The
+  modules a page loads first are its static closure (`stats`, `links`, `__call__`); an `import()` is a *lazy edge*
+  (`lazy_edges(*entries)`), the closure of its target is a *chunk* (`chunk(root)`), and `chunks_for(*entries)` lists the chunks
+  a page can load. A lazy edge is never part of the closure or of the `modulepreload` links. Every chunk has `<root>.modules`
+  and `<root>.bytes` ceilings in the `chunks` section of the file (the root as a path under `openartifact/static`), with the
+  same 5 percent headroom. A chunk ceiling counts the whole closure of its root, including the modules the page already has, so it
+  is not the extra cost of loading the chunk; that is the difference of the page's `ModuleGraph.stats` with and without it.
+  `tests/test_perf_budget_pages.py` enforces three rules:
+  - every `import()` of `openartifact/static/js` has a literal relative specifier that names an existing file, or is on
+    `LAZY_ALLOWLIST` in `tests/perf_budget_support.py` with a reason (an unresolvable or computed one fails with its file and
+    specifier; an entry allows exactly one such call, so a second computed `import()` in the same module fails);
+  - no chunk root is in the static closure of a page, because a statically imported module is no chunk. The roots that still
+    are (`STATIC_CHUNK_ROOTS`, with a reason each) may only leave the list: the test fails when one is no longer reached
+    statically;
+  - a cut that moves code behind an `import()` lowers the page's `modules` ceilings and adds the chunk's ceilings in the same
+    pull request.
+
+### Wire budgets
+
+The bytes a client that accepts gzip receives ([ADR-188](../architecture/adr/188-static-files-are-served-before-the-middleware-stack-precompressed.md)),
+in the section `wire` of `tests/perf_budget.json`, measured in process by `tests/test_perf_budget_wire.py` with the helpers of
+`tests/perf_wire_support.py` (the size is the `Content-Length` of an answer to a request with `Accept-Encoding: gzip`):
+
+- `html.<page>`: the gzip bytes of the HTML of each main page. HTML is `no-store`, so it travels on every load, warm or cold.
+- `json.<endpoint>`: the gzip bytes of the JSON answers the pages read when they open (the endpoints of the `sql` section plus the first page of `/api/executions`
+  and what the guards page loads, on the same seed; `PAGE_JSON` in the support file names which page reads which, and every page also
+  reads the state of STOP and the missed notifications, which its shell asks for). Every page reads them on every load. The personal settings
+  that `notifications.js` reads are charged to the personal settings page only: the shell asks for them when the first notification arrives.
+  The limit: the seed is small, so most answers stay under 1 KiB, which is not compressed and counts as it is (raw bytes); only a large
+  answer such as `node-types` is a real gzip measurement, and a gain from compression shows there only.
+- `static.<page>`: the gzip bytes of the static closure of the page (the modules of its import graph and the files its HTML names,
+  precompressed). Fingerprinted files are immutable and cached, so this travels on a cold load only.
+
+A warm navigation costs `html` plus `json`; a cold load adds `static`. The headroom is 3 percent for the file as written (the HTML and
+the JSON of a seed vary by a few bytes between runs: ids and times), and the ratchet allows 5 percent: a pull request that makes a
+value smaller lowers its ceiling. A static value moves with every change to a file under `openartifact/static`, as `modules.*.bytes`
+does. The protocol itself (gzip from 1 KiB for HTML and JSON on GET and HEAD, nothing on a write, the event stream untouched, a weak
+`ETag` only when compressed, a `304` without a body) is pinned in `tests/test_static_fast.py`.
+
+- **The board's rendering is counted in the JS unit tests** (`node --test 'tests/js/*.test.mjs'`), with the browser's frames, timers and layout
+  reads replaced by counting fakes: `frame-batcher.test.mjs` and `board-batch.test.mjs` (a burst of events is one change and one refresh per
+  frame, tombstones, the timer of a hidden tab, overflow), `board-resume.test.mjs` (a resume of 73 cards of which 3 changed draws 3 cards; the
+  skip key is the whole card plus the board context, never `updated_at`) and `lane-header-fit.test.mjs` (12 lane headers read layout once per
+  frame and never alternate reads and writes). `tests/e2e/test_board_resume.py` shows it in a browser. Until their keys are in
+  `tests/perf_budget.json`, the exact values live in these files.
+
 ### Finding redundant tests
 
 `python tools/test_redundancy.py` reads the test files (AST, nothing runs, nothing is written) and lists on the standard

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, NamedTuple, cast
@@ -409,6 +409,27 @@ class GraphRepository:
             select(GraphEdge).where(GraphEdge.graph_id == graph_id).order_by(GraphEdge.id)
         )
         return nodes.scalars().all(), edges.scalars().all()
+
+    async def graphs(
+        self, graph_ids: Iterable[str]
+    ) -> tuple[dict[str, list[GraphNode]], dict[str, list[GraphEdge]]]:
+        """The nodes and the edges of several graphs by graph id, each in the order ``graph`` gives them: two statements for any number."""
+        ids = set(graph_ids)
+        nodes: dict[str, list[GraphNode]] = {}
+        edges: dict[str, list[GraphEdge]] = {}
+        if not ids:
+            return nodes, edges
+        for node in await self._session.scalars(
+            select(GraphNode)
+            .where(GraphNode.graph_id.in_(ids))
+            .order_by(GraphNode.created_at, GraphNode.id)
+        ):
+            nodes.setdefault(node.graph_id, []).append(node)
+        for edge in await self._session.scalars(
+            select(GraphEdge).where(GraphEdge.graph_id.in_(ids)).order_by(GraphEdge.id)
+        ):
+            edges.setdefault(edge.graph_id, []).append(edge)
+        return nodes, edges
 
     async def reference_hints(self, node: GraphNode) -> list[str]:
         """Problems with the ``${node...}`` references of a node's settings (HTTP: URL, headers, body; If, Switch).

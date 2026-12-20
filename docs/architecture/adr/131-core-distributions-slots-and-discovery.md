@@ -710,7 +710,7 @@ away, and every contribution a way to say how far that may go. Distributions ada
   hidden page are untouched; hiding is never a security control. Whoever needs to forbid something uses permissions, not the layout file.
 - **Distribution 0.** Locked: the navigation entries `settings` and `settings/credentials`, the shell components `main-navigation` (it holds the way to the
   settings) and `page-header` (the sign-out), the window `system` (the system's report, which holds the start findings), the routers `secrets`, `credentials`,
-  `sessions`, `security-events`, `startup-findings` and `system` and the services `security_log`, `startup_findings`, `secret_store`, `credentials`, `oidc`
+  `sessions`, `session-check`, `security-events`, `startup-findings` and `system` and the services `security_log`, `startup_findings`, `secret_store`, `credentials`, `oidc`
   and `sessions`. Hidable: the navigation entries `board`, `pipeline`, `executions`, `assistant` (with its divider) and the sub-entries `actions`, `guards`,
   `agents`, `providers`, `personal`, and the personal settings tabs `storage`, `execution`, `runtimes`, `assistant` (not `general`). Everything else stays
   `ordered`. Not contributions today and so not in the list: the STOP banner (markup in `base.html`), the Changes and History tabs (parts of their pages)

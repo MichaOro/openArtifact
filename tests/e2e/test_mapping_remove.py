@@ -15,6 +15,7 @@ from typing import Any
 import httpx
 from playwright.sync_api import Page, Request, Route, expect
 
+from tests.e2e.helpers import eventually
 from tests.e2e.test_agents import agents_url, api, llm, signed_in
 from tests.e2e.test_mapping_tab import (
     LINE,
@@ -260,6 +261,45 @@ def test_a_setting_that_was_changed_since_is_not_written_over_by_undo(
     expect(dialog).to_be_hidden()
     patches = _patches(page)
     page.locator(UNDO).click()
+    expect(page.locator(ALERT)).to_contain_text("Not undone: the setting was changed since")
+    assert patches == []  # nothing was sent
+    assert _node_config(api, action, ids["Ask"])["url"] == "http://example.test/typed"
+    expect(page.locator(UNDO)).to_be_disabled()
+
+
+def test_an_undo_waits_for_the_write_of_a_setting_typed_just_before_and_does_not_write_over_it(
+    signed_in: Page, agents_url: str, api: httpx.Client
+) -> None:
+    """The write of the typed text is still unanswered when Undo is clicked (the node holds the new text only once it is answered): Undo waits for it, then finds the setting changed."""
+    page = signed_in
+    action, ids = _editor(page, agents_url, api)
+    page.get_by_role("tab", name="Mapping").click()
+    _select(page, ids, "Fetch", "Ask")
+    page.locator(f"{DETAILS} li").nth(0).get_by_role("button", name="Remove").click()
+    expect(page.locator(ALERT)).to_contain_text("Removed")
+    held: list[Route] = []
+
+    def hold_typed(route: Route) -> None:
+        if route.request.method == "PATCH" and "typed" in (route.request.post_data or ""):
+            held.append(route)  # the request is kept back: the page has no answer yet
+        else:
+            route.continue_()
+
+    page.route("**/nodes/*", hold_typed)
+    _card(page, "Ask").dblclick(position={"x": 30, "y": 5})
+    dialog = page.locator("#node-modal")
+    url = dialog.get_by_label("URL", exact=True)
+    url.fill("http://example.test/typed")
+    url.blur()
+    page.keyboard.press("Escape")
+    expect(dialog).to_be_hidden()
+    # wait for the named state: the request of the typed text has reached the route and is held (a Playwright call lets the handler run)
+    eventually(lambda: len(held), 1, page=page)
+    patches = _patches(page)
+    page.locator(
+        UNDO
+    ).click()  # the click handler runs up to its first await before click() returns
+    held[0].continue_()  # now the write is answered
     expect(page.locator(ALERT)).to_contain_text("Not undone: the setting was changed since")
     assert patches == []  # nothing was sent
     assert _node_config(api, action, ids["Ask"])["url"] == "http://example.test/typed"

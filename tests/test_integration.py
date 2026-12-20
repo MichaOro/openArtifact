@@ -488,7 +488,7 @@ def test_the_event_stream_answers_as_text_event_stream_and_starts_with_a_retry_f
     assert start["status"] == 200
     headers = {k.decode(): v.decode() for k, v in start["headers"]}
     assert headers["content-type"].startswith("text/event-stream")
-    assert headers["cache-control"] == "no-cache"
+    assert headers["cache-control"] == "no-store, no-transform"
     body = b"".join(m.get("body", b"") for m in sent).decode()
     assert body.startswith("retry:")
     assert f'"id":"{created["id"]}"' in body

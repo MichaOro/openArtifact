@@ -25,9 +25,9 @@ RESERVED = """
 
 
 def _width(page: Page, rem: float) -> None:
-    """Give the lanes this width (the board's own track), as a narrow window does."""
+    """Give the lanes this width (the board's own basis of a lane), as a narrow window does."""
     page.evaluate(
-        "(v) => document.querySelector('.board').style.setProperty('--lane-track', v)", f"{rem}rem"
+        "(v) => document.querySelector('.board').style.setProperty('--lane-basis', v)", f"{rem}rem"
     )
 
 

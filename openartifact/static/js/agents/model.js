@@ -225,7 +225,7 @@ export function seconds(ms) {
 
 /** The rows of the tool calls of an agent step (ADR-040): turn, tool, arguments, result, time. */
 export function toolCallRows(turns) {
-  return (turns ?? []).flatMap((turn, index) =>
+  return (Array.isArray(turns) ? turns : []).flatMap((turn, index) =>
     (turn.tool_calls ?? []).map((call) => [String(index + 1), call.tool, call.arguments, { text: call.result, state: call.error ? "error" : "" }, seconds(call.duration_ms)]),
   );
 }

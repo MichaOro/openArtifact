@@ -104,6 +104,7 @@ from openartifact.tasks import (
 )
 from openartifact.tasks import labels as label_rules
 from openartifact.tasks import lanes as lane_rules
+from openartifact.tasks import manifest as board_facts
 from openartifact.tasks.card_rules import Rule
 from openartifact.tasks.repository import (
     ParentError,
@@ -446,6 +447,15 @@ class ArtifactService:
         ``deleted``: a lane that no longer exists), the state (name or id), the parent link, the pipeline (id, URL name or name, or ``none``)
         and its stage (id or name, only with a pipeline), and when it was archived (``archived_since`` and ``archived_until``, both included)."""
         where: list[ColumnElement[bool]] = []
+        if query.lane is not None:
+            lane = next(
+                (r for r in await lane_rules.lane_rows(session) if r.uuid == query.lane), None
+            )
+            if lane is None:
+                raise ArtifactError(404, f"No lane with the id '{query.lane}'.")
+            where.append(Task.status == lane.key)
+        if query.lanes == listing.EXPANDED:
+            where.append(Task.status.in_(select(Lane.key).where(Lane.collapsed.is_(False))))
         if query.from_lane == listing.LANE_GONE:
             where += [
                 Task.archived_from_status.is_not(None),
@@ -754,6 +764,11 @@ class ArtifactService:
         """The board lanes in order."""
         async with self._session() as session:
             return await lane_rules.effective_lanes(session)
+
+    async def board_manifest(self) -> board_facts.BoardManifest:
+        """The structure facts of the board (``tasks/manifest.py``), read now."""
+        async with self._session() as session:
+            return await board_facts.board_manifest(session)
 
     async def lane(self, value: str) -> LaneRead:
         """The lane an id or a name stands for (ADR-090; the old key is not taken); 422 with the names of the lanes when it is none."""

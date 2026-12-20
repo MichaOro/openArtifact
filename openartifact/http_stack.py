@@ -26,6 +26,7 @@ from openartifact.config import Settings
 from openartifact.engine.limits import InEffect
 from openartifact.exceptions import ArtifactError, ConfigurationError, OpenArtifactError
 from openartifact.security import AccessGate
+from openartifact.web.compression import CompressResponses
 from openartifact_core import (
     ERROR_HANDLERS_SLOT,
     MIDDLEWARE_SLOT,
@@ -54,6 +55,9 @@ MIDDLEWARE = [
 ]
 #: The request reads the sizes stored now (ADR-178; an execution it starts enters its own frozen ones). It changes no answer, so where it sits
 #: matters little: between the access gate and the audit trail (550), so the numbers of the others stay and the audit trail stays innermost.
+#: gzip for pages and JSON (ADR-188), at 150 so that it sits right inside the security headers (the audit trail stays innermost); it
+#: changes the body and the encoding only.
+COMPRESSION = ("compression", Middleware(CompressResponses), 150)
 SIZE_LIMITS = ("size-limits", Middleware(InEffect), 550)
 
 
@@ -91,10 +95,11 @@ def _unexpected_error_handler(app: FastAPI) -> Handler:
         # this line says which request it was, in the application's format.
         logger.error("Unexpected %s on %s %s", type(exc).__name__, request.method, request.url.path)
         message = f"Error: {exc}" if settings.debug else "Internal server error"
-        # Starlette sends this answer from its outermost middleware, outside SecurityHeaders: the headers are set here (SA-08)
+        # Starlette sends this answer from its outermost middleware, outside SecurityHeaders: the headers are set here (SA-08).
+        # Under /static as well: no mount answered, so the answer is no file of a build and is never stored (ADR-194 5.2)
         headers = {
             k.decode(): v.decode()
-            for k, v in headers_policy.headers(request.url.path, request.url.scheme)
+            for k, v in headers_policy.headers(request.url.path, request.url.scheme, outside=True)
         }
         return JSONResponse(status_code=500, content={"detail": message}, headers=headers)
 
@@ -114,6 +119,8 @@ def contribute_http_stack(ctx: DistributionContext) -> None:
     """Contribute the middleware, the handlers and the route, 100 apart (the sizes' middleware at 550, ADR-178)."""
     for position, (key, middleware) in enumerate(MIDDLEWARE, start=1):
         ctx.contribute(MIDDLEWARE_SLOT, key, middleware, order=position * 100)
+    key, middleware, order = COMPRESSION
+    ctx.contribute(MIDDLEWARE_SLOT, key, middleware, order=order)
     key, middleware, order = SIZE_LIMITS
     ctx.contribute(MIDDLEWARE_SLOT, key, middleware, order=order)
     for position, (key, handler) in enumerate(ERROR_HANDLERS, start=1):

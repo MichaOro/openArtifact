@@ -6,8 +6,7 @@
     <meta name="color-scheme" content="light dark">
     <link rel="icon" type="image/svg+xml" href="{{ static_url('favicon.svg') }}">
     <title>{% block title %}OpenArtifact{% endblock %}</title>
-    {# The dictionary of the page's language (ADR-056): a data block, not a script, so the strict CSP leaves it alone. #}
-    <script type="application/json" id="i18n">{{ i18n_json() }}</script>
+    {% include "components/head_i18n.html" %}
     {# The sizes the browser holds a text to, as stored now (ADR-178 addendum 4; static/js/limits.js reads them). #}
     <script type="application/json" id="size-limits">{{ size_limits_json() }}</script>
     {# The rule of the names of declared values, from the server's one module (ADR-186; static/js/validation/names.js reads it). #}

@@ -39,7 +39,14 @@ logger = logging.getLogger(__name__)
 BEARER = "bearer "
 COOKIE = "oa_session"
 SECURE_COOKIE = "__Host-oa_session"  # only a Secure cookie may carry the prefix (and needs Path=/)
-OPEN_PATHS = ("/health", "/login", "/logout", "/login/sso", "/login/sso/callback")
+OPEN_PATHS = (
+    "/health",
+    "/login",
+    "/logout",
+    "/login/sso",
+    "/login/sso/callback",
+    "/api/session",  # reads the cookie itself, so the gate's ``verify`` (which notes the last use) does not run for it
+)
 OPEN_PREFIXES = ("/static/",)
 CHALLENGE = {"WWW-Authenticate": "Bearer"}
 #: Makes Swagger UI offer an "Authorize" button for the token.
@@ -131,14 +138,19 @@ def actor() -> str:
     return kind or "unknown"
 
 
+def is_operator(api_token: str | None) -> bool:
+    """Whether the current request is the operator's (the environment token or a signed-in browser), or no token is configured (open
+    mode has no operator to tell apart). The one rule :func:`require_operator` enforces and a page renders what only the operator has
+    from (the Runtimes tab), so the page never shows an entry its own request would be refused."""
+    return not api_token or access.get() in ("admin", "session")
+
+
 async def require_operator(request: Request) -> None:
     """Dependency of the routes that manage access and configuration (credentials, secrets, providers, instance settings):
     only the operator may use them, i.e. the environment token or a signed-in browser. A managed token is an integration's
     credential: it may use the application, not hand out credentials or change where they go (SA-02, N-04). Open mode
     (no token configured) has no operator to tell apart and stays open, as everything else is."""
-    if not request.app.state.settings.api_token:
-        return
-    if access.get() not in ("admin", "session"):
+    if not is_operator(request.app.state.settings.api_token):
         raise HTTPException(
             status.HTTP_403_FORBIDDEN,
             "Only the operator (the environment token or a signed-in browser) may do this; a managed token may not",
@@ -277,10 +289,10 @@ class AccessGate:
             and scope["method"] == "GET"
             and "text/html" in headers.get("accept", "")
         ):
-            query = scope.get("query_string", b"").decode("latin-1")
-            target = path + (f"?{query}" if query else "")
+            # only the path: a query can hold what the page was asked for (a search, a filter) and must not travel to the
+            # sign-in page, its address bar or its history (ADR-194); ``safe_next`` keeps the target a path of this application
             response: JSONResponse | RedirectResponse = RedirectResponse(
-                f"/login?next={quote(target, safe='')}", status_code=303
+                f"/login?next={quote(safe_next(path), safe='')}", status_code=303
             )
         else:
             response = unauthorized(

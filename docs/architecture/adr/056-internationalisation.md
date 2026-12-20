@@ -5,6 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-054](054-node-kinds-as-yaml-manifests.md) (texts of the manifests may be overridden per language)  
+**Amended by:** [ADR-190](190-pages-load-by-priority-from-a-server-rendered-manifest.md) (the dictionary no longer travels inline with every page)  
 **Implemented in:** `openartifact/i18n/` (`__init__.py`: `t`, `plural`, `languages`, `language_of`; `web.py`: language of a request, template globals, the dictionary block; `locales/en.json`, `locales/de.json`), `graph/localize.py`, `api/graphs.py` (`GET /api/node-types`), `web/routes.py`, all templates, `static/js/i18n.js` and every script that shows text, `static/js/main.js` (the switcher), `tools/check_i18n.py`; tests `tests/test_i18n.py`, `tests/js/i18n.test.mjs`, `tests/e2e/test_i18n.py`  
 **Affected chapters:** guide [languages](../../guides/i18n.md), [extending](../../guides/extending.md), [API reference](../../guides/api-reference.md); arc42 [05.03](../arc42/05-building-block-view/05.03-backend-components.md), [05.04](../arc42/05-building-block-view/05.04-frontend-components.md)
 

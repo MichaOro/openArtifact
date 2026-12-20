@@ -3,8 +3,9 @@
   "api": {
    "body": [],
    "headers": {
+    "cache-control": "no-store",
     "content-length": "2",
-    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     "content-type": "application/json",
     "referrer-policy": "same-origin",
     "x-content-type-options": "nosniff",
@@ -18,8 +19,9 @@
     "detail": "Cross-origin request refused"
    },
    "headers": {
+    "cache-control": "no-store",
     "content-length": "41",
-    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     "content-type": "application/json",
     "referrer-policy": "same-origin",
     "x-content-type-options": "nosniff",
@@ -32,8 +34,9 @@
     "detail": "generic"
    },
    "headers": {
+    "cache-control": "no-store",
     "content-length": "20",
-    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     "content-type": "application/json",
     "referrer-policy": "same-origin",
     "x-content-type-options": "nosniff",
@@ -46,8 +49,9 @@
     "detail": "no db"
    },
    "headers": {
+    "cache-control": "no-store",
     "content-length": "18",
-    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     "content-type": "application/json",
     "referrer-policy": "same-origin",
     "x-content-type-options": "nosniff",
@@ -61,8 +65,9 @@
     "detail": "bad artifact"
    },
    "headers": {
+    "cache-control": "no-store",
     "content-length": "40",
-    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     "content-type": "application/json",
     "referrer-policy": "same-origin",
     "x-content-type-options": "nosniff",
@@ -75,8 +80,9 @@
     "detail": "Internal server error"
    },
    "headers": {
+    "cache-control": "no-store",
     "content-length": "34",
-    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     "content-type": "application/json",
     "referrer-policy": "same-origin",
     "x-content-type-options": "nosniff",
@@ -90,8 +96,9 @@
     "sha256": "90d293e0042f8a46"
    },
    "headers": {
+    "cache-control": "no-store",
     "content-length": "19",
-    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     "content-type": "text/plain; charset=utf-8",
     "referrer-policy": "same-origin",
     "x-content-type-options": "nosniff",
@@ -107,8 +114,9 @@
     "version": "<version>"
    },
    "headers": {
+    "cache-control": "no-store",
     "content-length": "92",
-    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     "content-type": "application/json",
     "referrer-policy": "same-origin",
     "x-content-type-options": "nosniff",
@@ -121,8 +129,9 @@
     "detail": "The API token is not configured (set OPENARTIFACT_API_TOKEN)"
    },
    "headers": {
+    "cache-control": "no-store",
     "content-length": "73",
-    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     "content-type": "application/json",
     "referrer-policy": "same-origin",
     "www-authenticate": "Bearer",
@@ -136,8 +145,9 @@
     "detail": "Not Found"
    },
    "headers": {
+    "cache-control": "no-store",
     "content-length": "22",
-    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     "content-type": "application/json",
     "referrer-policy": "same-origin",
     "x-content-type-options": "nosniff",
@@ -150,10 +160,12 @@
     "html": true
    },
    "headers": {
-    "cache-control": "no-cache",
-    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "cache-control": "no-store",
+    "content-encoding": "gzip",
+    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     "content-type": "text/html; charset=utf-8",
     "referrer-policy": "same-origin",
+    "vary": "Accept-Encoding",
     "x-content-type-options": "nosniff",
     "x-frame-options": "DENY"
    },
@@ -165,8 +177,9 @@
     "sha256": "d2f76e45e326e704"
    },
    "headers": {
+    "cache-control": "no-store",
     "content-length": "24",
-    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     "content-type": "text/plain; charset=utf-8",
     "referrer-policy": "same-origin",
     "x-content-type-options": "nosniff",
@@ -188,8 +201,9 @@
     ]
    },
    "headers": {
+    "cache-control": "no-store",
     "content-length": "137",
-    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     "content-type": "application/json",
     "referrer-policy": "same-origin",
     "x-content-type-options": "nosniff",
@@ -204,6 +218,7 @@
    "fastapi.telemetry._asgi.ExceptionTelemetryMiddleware",
    "fastapi._body_limit.AppBodyLimitMiddleware",
    "openartifact.api.hardening.SecurityHeaders",
+   "openartifact.web.compression.CompressResponses",
    "openartifact.api.hardening.HostCheck",
    "openartifact.api.hardening.BodyLimit",
    "openartifact.api.hardening.CrossSiteGuard",
@@ -245,6 +260,16 @@
     "_handle_unexpected_error"
    ]
   ],
+  "first_routes": [
+   "/openapi.json",
+   "/api/docs",
+   "/docs/oauth2-redirect",
+   "/mcp",
+   "",
+   "",
+   "",
+   ""
+  ],
   "mcp_position": [
    3
   ],
@@ -254,6 +279,10 @@
     "options": {
      "settings": "<Settings>"
     }
+   },
+   {
+    "class": "openartifact.web.compression.CompressResponses",
+    "options": {}
    },
    {
     "class": "openartifact.api.hardening.HostCheck",
@@ -287,16 +316,6 @@
     "class": "openartifact.api.audit.AuditTrail",
     "options": {}
    }
-  ],
-  "first_routes": [
-   "/openapi.json",
-   "/api/docs",
-   "/docs/oauth2-redirect",
-   "/mcp",
-   "",
-   "",
-   "",
-   ""
   ]
  },
  "stack_with_token": {
@@ -305,6 +324,7 @@
    "fastapi.telemetry._asgi.ExceptionTelemetryMiddleware",
    "fastapi._body_limit.AppBodyLimitMiddleware",
    "openartifact.api.hardening.SecurityHeaders",
+   "openartifact.web.compression.CompressResponses",
    "openartifact.api.hardening.HostCheck",
    "openartifact.api.hardening.BodyLimit",
    "openartifact.api.hardening.CrossSiteGuard",
@@ -346,6 +366,16 @@
     "_handle_unexpected_error"
    ]
   ],
+  "first_routes": [
+   "/openapi.json",
+   "/api/docs",
+   "/docs/oauth2-redirect",
+   "/mcp",
+   "",
+   "",
+   "",
+   ""
+  ],
   "mcp_position": [
    3
   ],
@@ -355,6 +385,10 @@
     "options": {
      "settings": "<Settings>"
     }
+   },
+   {
+    "class": "openartifact.web.compression.CompressResponses",
+    "options": {}
    },
    {
     "class": "openartifact.api.hardening.HostCheck",
@@ -388,24 +422,15 @@
     "class": "openartifact.api.audit.AuditTrail",
     "options": {}
    }
-  ],
-  "first_routes": [
-   "/openapi.json",
-   "/api/docs",
-   "/docs/oauth2-redirect",
-   "/mcp",
-   "",
-   "",
-   "",
-   ""
   ]
  },
  "token_debug": {
   "api": {
    "body": [],
    "headers": {
+    "cache-control": "no-store",
     "content-length": "2",
-    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     "content-type": "application/json",
     "referrer-policy": "same-origin",
     "x-content-type-options": "nosniff",
@@ -419,8 +444,9 @@
     "detail": "Cross-origin request refused"
    },
    "headers": {
+    "cache-control": "no-store",
     "content-length": "41",
-    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     "content-type": "application/json",
     "referrer-policy": "same-origin",
     "x-content-type-options": "nosniff",
@@ -433,8 +459,9 @@
     "detail": "generic"
    },
    "headers": {
+    "cache-control": "no-store",
     "content-length": "20",
-    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     "content-type": "application/json",
     "referrer-policy": "same-origin",
     "x-content-type-options": "nosniff",
@@ -447,8 +474,9 @@
     "detail": "no db"
    },
    "headers": {
+    "cache-control": "no-store",
     "content-length": "18",
-    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     "content-type": "application/json",
     "referrer-policy": "same-origin",
     "x-content-type-options": "nosniff",
@@ -462,8 +490,9 @@
     "detail": "bad artifact"
    },
    "headers": {
+    "cache-control": "no-store",
     "content-length": "40",
-    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     "content-type": "application/json",
     "referrer-policy": "same-origin",
     "x-content-type-options": "nosniff",
@@ -476,8 +505,9 @@
     "detail": "Error: internal detail"
    },
    "headers": {
+    "cache-control": "no-store",
     "content-length": "35",
-    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     "content-type": "application/json",
     "referrer-policy": "same-origin",
     "x-content-type-options": "nosniff",
@@ -491,8 +521,9 @@
     "sha256": "90d293e0042f8a46"
    },
    "headers": {
+    "cache-control": "no-store",
     "content-length": "19",
-    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     "content-type": "text/plain; charset=utf-8",
     "referrer-policy": "same-origin",
     "x-content-type-options": "nosniff",
@@ -508,8 +539,9 @@
     "version": "<version>"
    },
    "headers": {
+    "cache-control": "no-store",
     "content-length": "92",
-    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     "content-type": "application/json",
     "referrer-policy": "same-origin",
     "x-content-type-options": "nosniff",
@@ -527,8 +559,9 @@
     "jsonrpc": "2.0"
    },
    "headers": {
+    "cache-control": "no-store",
     "content-length": "2012",
-    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     "content-type": "application/json",
     "referrer-policy": "same-origin",
     "x-content-type-options": "nosniff",
@@ -541,8 +574,9 @@
     "detail": "Not Found"
    },
    "headers": {
+    "cache-control": "no-store",
     "content-length": "22",
-    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     "content-type": "application/json",
     "referrer-policy": "same-origin",
     "x-content-type-options": "nosniff",
@@ -555,10 +589,12 @@
     "html": true
    },
    "headers": {
-    "cache-control": "no-cache",
-    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "cache-control": "no-store",
+    "content-encoding": "gzip",
+    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     "content-type": "text/html; charset=utf-8",
     "referrer-policy": "same-origin",
+    "vary": "Accept-Encoding",
     "x-content-type-options": "nosniff",
     "x-frame-options": "DENY"
    },
@@ -570,8 +606,9 @@
     "sha256": "d2f76e45e326e704"
    },
    "headers": {
+    "cache-control": "no-store",
     "content-length": "24",
-    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     "content-type": "text/plain; charset=utf-8",
     "referrer-policy": "same-origin",
     "x-content-type-options": "nosniff",
@@ -593,8 +630,9 @@
     ]
    },
    "headers": {
+    "cache-control": "no-store",
     "content-length": "137",
-    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; worker-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     "content-type": "application/json",
     "referrer-policy": "same-origin",
     "x-content-type-options": "nosniff",
