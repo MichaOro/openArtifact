@@ -110,9 +110,8 @@ def test_a_folded_lane_keeps_the_strip_the_server_drew_until_the_cards_arrive_an
     titles = page.page.locator(f'[data-lane="{page.lane}"] [data-lane-strip] button').evaluate_all(
         "(buttons) => buttons.map((b) => b.title)"
     )
-    assert titles == ["#3 Third", "#2 Second", "#1 First"], (
-        "and the strip then has the titles of the cards"
-    )
+    created = [f"#{card['number']} {card['title']}" for card in reversed(cards)]
+    assert titles == created, "and the strip then has the numbers and titles of the cards"
 
 
 def test_a_card_the_server_drew_that_is_gone_when_the_list_arrives_loses_its_entry(
