@@ -457,10 +457,16 @@ export class Board {
     return icons;
   }
 
+  /** A card as the board knows it with the events that came before applied: the one place that reads a card for a live event, so no event of the
+   * card is waiting for its frame while it is read (an unknown card is `undefined`). */
+  known(id) {
+    this.feed.catchUp(id);
+    return this.tasks.get(id);
+  }
+
   /** Whether the acting person watches a card (ADR-149 addendum 1): the watch icon in the card's corner appears or goes at once. */
   setWatched(id, watched) {
-    this.feed.catchUp(id);
-    const task = this.tasks.get(id);
+    const task = this.known(id);
     if (!task || Boolean(task.watched) === Boolean(watched)) return;
     task.watched = Boolean(watched);
     this.memo.forget(id); // the card changed in place: what it was drawn with is no longer what it shows
@@ -503,8 +509,7 @@ export class Board {
 
   /** The number of open questions of a card changed (`task.questions`, ADR-103): draw its chips again. */
   setOpenQuestions(id, count) {
-    this.feed.catchUp(id);
-    const task = this.tasks.get(id);
+    const task = this.known(id);
     if (!task) return;
     task.open_questions = count;
     this.memo.forget(id);

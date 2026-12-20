@@ -905,7 +905,7 @@ function markDone(task, trigger) {
 
 /** The progress of a parent follows its children: a child that arrived, moved or went is a reason to read its parent again (ADR-109). */
 function refreshParent(id) {
-  if (!id || !board.tasks.has(id)) return;
+  if (!id || !board.known(id)) return; // the parent's own task.created may still wait for its frame
   getTask(id).then((task) => board.upsert(task)).catch(() => {});
 }
 
@@ -1005,8 +1005,9 @@ connectEvents({
       if (type === "comment.deleted") history.handleEvent(type, data); // its entry in the timeline becomes "deleted a comment"
     } else if (type === "task.deleted") {
       if (artifactDialog.readOnly && artifactDialog.editing?.id === data.id) artifactDialog.modal.close();
-      if (!board.tasks.has(data.id)) board.queueLoad(); // an archived card is gone: the count of archived cards of its parent changes
-      const parent = board.tasks.get(data.id)?.parent_id;
+      const known = board.known(data.id); // its task.created may still wait for its frame
+      if (!known) board.queueLoad(); // an archived card is gone: the count of archived cards of its parent changes
+      const parent = known?.parent_id;
       board.queueRemove(data.id);
       refreshParent(parent);
       processing.remove(data.id);
@@ -1041,7 +1042,7 @@ connectEvents({
       // no card: the notifications of the shell show it (components/notifications.js)
     } else if (type === "task.created" || type === "task.updated" || type === "task.moved") { // the other kinds of event carry no card
       if (artifactDialog.readOnly && artifactDialog.editing?.id === data.id) artifactDialog.modal.close(); // it left the archive (here or elsewhere)
-      const formerParent = board.tasks.get(data.id)?.parent_id; // read before the card is replaced: the parent it may have left
+      const formerParent = board.known(data.id)?.parent_id; // read before the card is replaced: the parent it may have left
       board.queueUpsert(data); // task.created / task.updated / task.moved: drawn with the other events of the frame
       for (const parent of parentsToRefresh(formerParent, data.parent_id)) refreshParent(parent);
       artifactDialog.refreshView(data);
