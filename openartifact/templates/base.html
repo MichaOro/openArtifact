@@ -27,4 +27,5 @@
 {% for component in shell_regions.windows %}    {% include component.template %}
 {% endfor %}{% for url in shell_scripts %}    <script type="module" src="{{ url }}"></script>
 {% endfor %}    {% block scripts %}{% endblock %}
+    {% include "components/first_data.html" %}{# the first answers of the page, after everything it shows (web/first_data.py) #}
 {% endblock %}

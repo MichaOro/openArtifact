@@ -47,6 +47,8 @@ from openartifact.ui.regions import providers as providers_regions
 from openartifact.ui.regions import settings as settings_regions
 from openartifact.version import __version__ as APP_VERSION  # noqa: N812
 from openartifact.web import navigation
+from openartifact.web.first_data import context_processor as first_data_context
+from openartifact.web.first_data import first_data
 from openartifact.web.shell_state import context_processor as shell_state_context
 from openartifact.web.shell_state import load_shell_state
 from openartifact.web.static import ModuleGraph, StaticUrls
@@ -60,6 +62,11 @@ LOGIN_MAX_BYTES = 4096
 router = APIRouter()
 #: The dependency of the pages that carry the shell: they read its state with them (web/shell_state.py); the sign-in and the redirects do not.
 PAGE = [Depends(load_shell_state)]
+
+
+def _page_with(page: str) -> list[Any]:
+    """The dependencies of a page that also carries first data (web/first_data.py): the shell state, then the blocks of ``page``."""
+    return [*PAGE, Depends(first_data(page))]
 
 
 def _auth_context(request: Request) -> dict[str, bool]:
@@ -114,7 +121,13 @@ def _navigation_context(request: Request) -> dict[str, Any]:
 
 templates = Jinja2Templates(
     directory=str(Path(__file__).parent.parent / "templates"),
-    context_processors=[_auth_context, language_context, _navigation_context, shell_state_context],
+    context_processors=[
+        _auth_context,
+        language_context,
+        _navigation_context,
+        shell_state_context,
+        first_data_context,
+    ],
 )
 install_i18n(templates)
 templates.env.globals["static_url"] = StaticUrls(
@@ -124,7 +137,9 @@ templates.env.globals["module_preload"] = ModuleGraph([], StaticUrls("")).links 
 templates.env.globals["strip_icons"] = strip_icons
 
 
-@router.get("/", response_class=HTMLResponse, include_in_schema=False, dependencies=PAGE)
+@router.get(
+    "/", response_class=HTMLResponse, include_in_schema=False, dependencies=_page_with("board")
+)
 async def index(request: Request, service: ServiceDep) -> HTMLResponse:
     """The board: its lanes with their collapsed state and what their headers show, all known here, so the page draws them once."""
     manifest = await service.board_manifest()
@@ -196,7 +211,12 @@ async def _editor_page(
     )
 
 
-@router.get("/pipelines", response_class=HTMLResponse, include_in_schema=False, dependencies=PAGE)
+@router.get(
+    "/pipelines",
+    response_class=HTMLResponse,
+    include_in_schema=False,
+    dependencies=_page_with("pipelines"),
+)
 async def pipelines(request: Request) -> HTMLResponse:
     """The list of pipelines (definitions)."""
     return _list_page(request, "pipeline")
@@ -210,7 +230,12 @@ async def pipeline_editor(request: Request, ref: str, session: SessionDep) -> HT
     return await _editor_page(request, session, "pipeline", ref)
 
 
-@router.get("/actions", response_class=HTMLResponse, include_in_schema=False, dependencies=PAGE)
+@router.get(
+    "/actions",
+    response_class=HTMLResponse,
+    include_in_schema=False,
+    dependencies=_page_with("actions"),
+)
 async def actions(request: Request) -> HTMLResponse:
     """The list of action definitions."""
     return _list_page(request, "action")
@@ -224,7 +249,12 @@ async def action_editor(request: Request, ref: str, session: SessionDep) -> HTML
     return await _editor_page(request, session, "action", ref)
 
 
-@router.get("/guards", response_class=HTMLResponse, include_in_schema=False, dependencies=PAGE)
+@router.get(
+    "/guards",
+    response_class=HTMLResponse,
+    include_in_schema=False,
+    dependencies=_page_with("guards"),
+)
 async def guards(request: Request) -> HTMLResponse:
     """The guard library (ADR-060): definitions, edited in the guard editor and attached in the pipeline editor."""
     return _page(request, "guards.html", "page.guards", page_id=lists_regions.PAGE)
@@ -297,7 +327,10 @@ async def run_limits() -> RedirectResponse:
 
 
 @router.get(
-    "/settings/personal", response_class=HTMLResponse, include_in_schema=False, dependencies=PAGE
+    "/settings/personal",
+    response_class=HTMLResponse,
+    include_in_schema=False,
+    dependencies=_page_with("personal"),
 )
 async def personal(request: Request) -> HTMLResponse:
     """Personal display preferences."""

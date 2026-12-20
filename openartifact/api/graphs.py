@@ -165,6 +165,34 @@ async def _observe_mark(
     return "ended" if status_["ended"] else "observing" if status_["observing"] else None
 
 
+async def list_graph_reads(
+    session: AsyncSession,
+    kind: GraphKind,
+    purpose: Literal["pipeline", "guard"] | None,
+    query: listing.ListQuery,
+) -> list[GraphListRead]:
+    """The list of one kind of graph as ``GET /api/{kind}s`` answers it (the route and the first HTML of a page read it here)."""
+    repo = GraphRepository(session)
+    graphs = await repo.list_all(kind, purpose)
+    counts = await repo.node_counts([g.id for g in graphs])
+    reads = [
+        GraphListRead.model_validate(g).model_copy(
+            update={
+                "node_count": counts.get(g.id, 0),
+                "draft_changed": await publishing.draft_changed(session, g),
+                "observe": await _observe_mark(session, g),
+            }
+        )
+        for g in graphs
+    ]
+    return listing.apply(
+        reads,
+        query,
+        published=lambda g: listing.is_published(g.published_version, g.draft_changed),
+        sorts={"nodes": lambda g: -g.node_count},
+    )
+
+
 def _syntax_jobs(request: Request) -> syntax_checks.SyntaxJobs:
     """Where the check before publishing reads the code of the nodes: the runtime the nodes run in."""
     limits = request.app.state.code_limits
@@ -227,25 +255,7 @@ def build_graph_router(kind: GraphKind) -> APIRouter:
         narrows the actions to the ones for pipelines or guards; ``tag`` (every one given), ``status`` and ``q`` filter and ``sort``
         orders (management pages, ADR-069, ADR-176)."""
         query = listing.list_query(tag, status_, q, sort)
-        repo = GraphRepository(session)
-        graphs = await repo.list_all(kind, purpose)
-        counts = await repo.node_counts([g.id for g in graphs])
-        reads = [
-            GraphListRead.model_validate(g).model_copy(
-                update={
-                    "node_count": counts.get(g.id, 0),
-                    "draft_changed": await publishing.draft_changed(session, g),
-                    "observe": await _observe_mark(session, g),
-                }
-            )
-            for g in graphs
-        ]
-        return listing.apply(
-            reads,
-            query,
-            published=lambda g: listing.is_published(g.published_version, g.draft_changed),
-            sorts={"nodes": lambda g: -g.node_count},
-        )
+        return await list_graph_reads(session, kind, purpose, query)
 
     @router.post(
         "",

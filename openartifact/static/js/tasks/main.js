@@ -54,7 +54,7 @@ import { carriedIds, pickerItems, toggled } from "./label-model.js";
 import { stateChoices } from "./state-model.js";
 import { registerScreenReader } from "../assistant/ui-context.js";
 import { t, tn } from "../i18n.js";
-import { request } from "../http.js";
+import { answeredFromDocument, firstDataOf, request, unlessUnchanged } from "../http.js";
 import {
   BUILTIN_CARD_ACTIONS,
   BUILTIN_CARD_PARTS,
@@ -964,6 +964,7 @@ board.element.addEventListener("keydown", (event) => {
 
 // ── Live updates ──────────────────────────────────────────────────────
 
+const BOARD_URLS = { states: "/api/board/states", labels: "/api/board/labels", sort: "/api/board/sort" };
 let pendingStart = null; // the requests of the page's start, until the stream has opened once (set below, after the stream is connected)
 connectEvents({
   onClosed: () => {
@@ -978,15 +979,25 @@ connectEvents({
     pendingStart = null;
     const reloads = {
       cards: () => board.load(),
-      states: () => listStates().then(showStates).catch(() => {}),
-      labels: () => listLabels().then(showLabelList).catch(() => {}),
-      sort: () => listSort().then((sort) => board.setSort(sort)).catch(() => {}),
+      states: () => listStates().then(unlessUnchanged(BOARD_URLS.states, showStates)).catch(() => {}),
+      labels: () => listLabels().then(unlessUnchanged(BOARD_URLS.labels, showLabelList)).catch(() => {}),
+      sort: () => listSort().then(unlessUnchanged(BOARD_URLS.sort, (sort) => board.setSort(sort))).catch(() => {}),
     };
-    if (first) recoverAtOpen(first, reloads);
-    else Object.values(reloads).forEach((reload) => reload());
-    listLanes().then(showLanes).catch(() => {});
-    listLaneHeader().then(showLaneHeader).catch(() => {});
-    listFields().then(showFields).catch(() => {});
+    // What the first HTML carried (`older`) is older than the stream: it is read again, but after the start has shown it (an answer that comes first would be
+    // overwritten by the older one). The lanes, the lane headers and the artifact fields are read at every open, as before.
+    const resync = () => {
+      listLanes().then(unlessUnchanged("/api/lanes", showLanes)).catch(() => {});
+      listLaneHeader().then(unlessUnchanged("/api/board/lane-header", showLaneHeader)).catch(() => {});
+      listFields().then(unlessUnchanged("/api/artifact-fields", showFields)).catch(() => {});
+    };
+    if (first) {
+      const older = ["states", "labels", "sort"].filter((name) => answeredFromDocument.has(BOARD_URLS[name]));
+      recoverAtOpen(first, reloads, older, first.done);
+      first.done.then(resync, resync);
+    } else {
+      Object.values(reloads).forEach((reload) => reload());
+      resync();
+    }
     listRuns().then((runs) => processing.setRuns(runs)).catch(() => {});
     history.load(); // missed events are not replayed
     comments.load();
@@ -1079,7 +1090,13 @@ pendingStart = startBoard({
   planned: slotPlans,
   draw: (cards) => board.load(cards),
 });
+// The lanes, the lane headers and the artifact fields the first HTML carries are taken now, before the stream's open asks for them (its read is the resync:
+// the HTML is older than the stream) and shown when the cards are drawn.
+const inHtml = { lanes: firstDataOf("/api/lanes"), header: firstDataOf("/api/board/lane-header"), fields: firstDataOf("/api/artifact-fields") };
 pendingStart.done.then(() => {
+  if (inHtml.lanes !== undefined) showLanes(inHtml.lanes);
+  if (inHtml.header !== undefined) showLaneHeader(inHtml.header);
+  if (inHtml.fields !== undefined) showFields(inHtml.fields);
   if (wantedFile !== null) {
     openWorkbenchAddress({ card: (wanted ?? "").replace(/^#/, ""), file: wantedFile });
     return;

@@ -2,36 +2,36 @@
  "pages": {
   "/": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "d2f3aacada9184f1d73d6aae2e28505e9cd4ad6ad99cc9af0e2f923a4c2564a6",
+   "sha256": "a1ead5397a06bfa19d1d00837bafdc00516d88d21c367d91749adda98867b9fe",
    "status": 200
   },
   "/ [de]": {
-   "sha256": "1dcb67f4e860bfa8f0cfe62b9add5e8e5eefe386ba877eec04ad958bd1e20fb2",
+   "sha256": "f15a57cbdac3f0603399801bd55d662322e3cab339a561eab0311490aab3c311",
    "status": 200
   },
   "/actions": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "ed5ce24b2bcc8c2d3f9b070004d331a1123e1a16a269b5abec4591baec56c534",
+   "sha256": "29819b79667ad584ebb1e025a42be3ddc7412b9c4cfaf3149e273d40e9ae9149",
    "status": 200
   },
   "/actions/x": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "1b8900b8204d701d9770de2a7891994b965b6722cad50840d84970485b0fe458",
+   "sha256": "1699f221d37679a2e09452f8dc9e212956a8a7ddacffa418cf23cd42344b420a",
    "status": 200
   },
   "/agents": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "557fd3d1770b553da4e8f62a1a3093ed9b03c06086d3fd51e61fdbc90a9f691c",
+   "sha256": "ec9e6680b6f6487445a89e61e4e2d42b232cc5988329efdb36a60bba8fe38727",
    "status": 200
   },
   "/agents/x": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "21ea8253fc3bb5a23fc0f7a7142f22c75ebae4f41a48ba5582800c0758ef3a83",
+   "sha256": "51fd7d2f59bf6a1021e5b46d795bffd7fb00174d6432b907cd851145366e53d8",
    "status": 200
   },
   "/artifacts/x/executions/x": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "1aae7238628a2e956a8be4f551b8a68a2efcdfeec8b7321f22455a18a2c20677",
+   "sha256": "55b68db41c20dfc2c55c1bd32b0a46a4f07f3afce7be370b755f1afd48210af6",
    "status": 200
   },
   "/artifacts/x/workbench/x": {
@@ -41,12 +41,12 @@
   },
   "/executions": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "36119efe63cd44b333132cf405e98536b9ba336f603d5ac669f13e24b675feb6",
+   "sha256": "41fcb1d551332cd9fa527603d106a1df2624e4fb73af33fbdc6868bab3407424",
    "status": 200
   },
   "/guards": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "0ccbc62ed65c2499e9fc6afcf9f50e33816fd515217c5b3adfb0572b99ac2ac1",
+   "sha256": "416ad69b53043548b33e46e6bd5be3a74c0b2484a8fc60e3fa99abe0be66c72e",
    "status": 200
   },
   "/login": {
@@ -56,35 +56,35 @@
   },
   "/pipelines": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "03cd9b7c0f675b09b14a62ee51de8b169a7c1c0c6ca0288d576174daeedb8742",
+   "sha256": "fc736aa16ce823f77e0c0147671b163d40e4c71361e441cc34b6cd724abc938b",
    "status": 200
   },
   "/pipelines [de]": {
-   "sha256": "2963f9ef42bb465d22a383f0dc371d9dffc880ed41f0658d904f4256c0cbb9ca",
+   "sha256": "ba5dab79707f26d6a0744476ded97119babe7f844f6e9f5cde87206fb8f97c45",
    "status": 200
   },
   "/pipelines/x": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "62c147e54af91af038730cc046b08f8315b9ec210836a3237ff7ae3d31c421d1",
+   "sha256": "65f25d71b0eeff332204c9af420f70cf15e1cf9a98ce4b52574d933e6d713a67",
    "status": 200
   },
   "/settings/credentials": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "bc7d27205499d1dbf8b70d684ace966755a9e3747a59dc66f53483661471c2d0",
+   "sha256": "84ef892a01dbb896190166b79188629448b9ca1a899f1b91099d64aa0a6430e5",
    "status": 200
   },
   "/settings/personal": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "c907ed45edf88498b45eb3ed6b573778a769da19cb28eb4dd5a2ae2e94911a23",
+   "sha256": "a4d2b0421dcf8317876e442219a32511909cd1474aeff9f77fd3ebad2b5198cc",
    "status": 200
   },
   "/settings/personal [de]": {
-   "sha256": "c5cabeeb1ac91292f0d111ec5f52a0ee8854bdce39675c0ab5553d52810352f9",
+   "sha256": "dbcc935bfa73d917273230b1f309d17e25233fb7847e3592bed16446ad6094ce",
    "status": 200
   },
   "/settings/providers": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "ab3d4a9dfa598d7239ca5d5e958ab036c027a12124a14e9aeb6e12b19cf20b79",
+   "sha256": "c6c39c9af868a6ef57b3dfde1807662a624ec225f82437fd3fbc9d115d78dcd7",
    "status": 200
   }
  },
@@ -147,9 +147,9 @@
   },
   "js/tasks/main.js": {
    "cache-control": "no-store",
-   "content-length": "55582",
+   "content-length": "57057",
    "content-type": "text/javascript; charset=utf-8",
-   "sha256": "0a0e525b934e09e52c72d088c3d724135572b0f64a3f8c066b520ea5546eb77d",
+   "sha256": "64776dfec008f826949a5b6f5a5b5476dfe59557326876eedd858ba3722decb1",
    "status": 200
   },
   "nope.txt": {
