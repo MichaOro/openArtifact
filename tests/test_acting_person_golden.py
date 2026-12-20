@@ -30,7 +30,7 @@ STORED: dict[str, Any] = {
 }
 #: The page carries the whole dictionary as JSON; a new text of the application would change the hash of a page that is not about texts.
 DICTIONARY = re.compile(r'(<script type="application/json" id="i18n">).*?(</script>)', re.DOTALL)
-PAGE_SHA256 = "a749fd39df862047617a1b100250c2e7d6d6a18b70e8e6cf316dd0b879fed9f2"
+PAGE_SHA256 = "0673a38b8c74ba4d86d100d9be6fc5f30a89cdd2d2d8da8632377cc017cc7527"
 
 
 def test_the_api_answers_the_stored_values_as_before(client: TestClient) -> None:
