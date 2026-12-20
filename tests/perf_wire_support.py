@@ -21,13 +21,11 @@ IDENTITY = {"accept-encoding": "identity"}
 
 #: Read by a page on open but not counted by the ``sql`` section: the first page of the global execution list, as the page asks for it
 #: with no filter set (``listAllExecutions`` of ``executions/page.js``, ``limit`` is its page size of 50); what the guards page loads
-#: (``load`` of ``guards/library-page.js``: the library, the guard schema, the guard actions and the lanes); what every page's shell reads
+#: (``load`` of ``guards/library-page.js``: the library; its guard schema, guard actions and lanes are in the first HTML, ``web/first_data.py``); what every page's shell reads
 #: (``notifications.js`` asks for the notifications missed while no page was open; only at a reconnect now, the first HTML carries them).
 WIRE_ONLY = {
     "executions": "/api/executions?limit=50",
     "guards": "/api/guards",
-    "guard-schema": "/api/rules/schemas/guard",
-    "guard-actions": "/api/actions?purpose=guard",
     "notifications-missed": "/api/notifications/missed",
 }
 ENDPOINTS = {**BOARD, **EDITOR, **SETTINGS, **LISTS, **WIRE_ONLY}
@@ -42,14 +40,13 @@ _OPENING: dict[str, tuple[str, ...]] = {
     "pipeline-editor": ("pipeline", "node-types"),
     "actions": ("actions",),
     "action-editor": ("action-contract", "node-types"),
-    "guards": ("guards", "guard-schema", "guard-actions", "lanes"),
+    "guards": ("guards",),
     "executions": ("executions",),
     "agents": ("agents",),
     "agent-editor": ("node-types",),
     "providers": ("providers",),
     "credentials": ("credentials",),
     "personal": (
-        "settings-personal",
         "settings-assistant",
         "settings-run-limits",
         "settings-storage",

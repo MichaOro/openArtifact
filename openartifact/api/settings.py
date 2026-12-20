@@ -9,6 +9,7 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, model_validator
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from openartifact import identity, personal_settings
 from openartifact.agents import runtimes as agent_runtimes
@@ -139,6 +140,11 @@ QUOTA_BOUNDS: dict[str, tuple[int, str]] = {
 def _default(name: str) -> Any:
     """The default of a personal setting: the form manifest is the one place that declares it."""
     return personal_settings.defaults()[name]
+
+
+async def read_personal(session: AsyncSession) -> PersonalSettingsRead:
+    """The personal settings as ``GET /api/settings/personal`` answers them (the route and the first HTML of a page read them here)."""
+    return PersonalSettingsRead(**await personal_settings.load(session))
 
 
 class PersonalSettingsRead(BaseModel):
@@ -581,7 +587,7 @@ def build_settings_router(
         description=PERSONAL,
     )
     async def get_personal(session: SessionDep) -> PersonalSettingsRead:
-        return PersonalSettingsRead(**await personal_settings.load(session))
+        return await read_personal(session)
 
     @router.put(
         "/personal",

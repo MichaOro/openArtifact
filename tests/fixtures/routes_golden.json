@@ -8599,7 +8599,8 @@
   },
   {
    "dependencies": [
-    "openartifact.web.shell_state.load_shell_state"
+    "openartifact.web.shell_state.load_shell_state",
+    "openartifact.web.first_data.first_data.<locals>.load"
    ],
    "endpoint": "openartifact.web.routes.index",
    "include_in_schema": false,
@@ -8614,7 +8615,8 @@
   },
   {
    "dependencies": [
-    "openartifact.web.shell_state.load_shell_state"
+    "openartifact.web.shell_state.load_shell_state",
+    "openartifact.web.first_data.first_data.<locals>.load"
    ],
    "endpoint": "openartifact.web.routes.pipelines",
    "include_in_schema": false,
@@ -8644,7 +8646,8 @@
   },
   {
    "dependencies": [
-    "openartifact.web.shell_state.load_shell_state"
+    "openartifact.web.shell_state.load_shell_state",
+    "openartifact.web.first_data.first_data.<locals>.load"
    ],
    "endpoint": "openartifact.web.routes.actions",
    "include_in_schema": false,
@@ -8674,7 +8677,8 @@
   },
   {
    "dependencies": [
-    "openartifact.web.shell_state.load_shell_state"
+    "openartifact.web.shell_state.load_shell_state",
+    "openartifact.web.first_data.first_data.<locals>.load"
    ],
    "endpoint": "openartifact.web.routes.guards",
    "include_in_schema": false,
@@ -8777,7 +8781,8 @@
   },
   {
    "dependencies": [
-    "openartifact.web.shell_state.load_shell_state"
+    "openartifact.web.shell_state.load_shell_state",
+    "openartifact.web.first_data.first_data.<locals>.load"
    ],
    "endpoint": "openartifact.web.routes.personal",
    "include_in_schema": false,
