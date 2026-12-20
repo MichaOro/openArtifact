@@ -95,6 +95,7 @@
   "/api/lanes/{lane}/rules",
   "/api/lanes/{lane}/rules/preview",
   "/api/node-types",
+  "/api/node-types/overlay",
   "/api/node-types/syntax-check",
   "/api/notifications",
   "/api/notifications/missed",
@@ -285,7 +286,7 @@
   "/api/v1/ui-layouts/{kind}/{name}/export",
   "/health"
  ],
- "openapi_sha256": "e6a98f4beb5f88d61cdfa99856a6efda54bc3a22dfc389015b5b0894dea0d7a9",
+ "openapi_sha256": "ef1354c6b1e50ce4c5db4b4266f5fb529a6c840442a3e955ed101e819319e915",
  "routes": [
   {
    "endpoint": "fastapi.applications.FastAPI.setup.<locals>.openapi",
@@ -1703,6 +1704,23 @@
    ],
    "name": "list_node_types",
    "path": "/api/node-types",
+   "responses": [
+    "401"
+   ],
+   "tags": [
+    "node-types"
+   ]
+  },
+  {
+   "dependencies": [],
+   "endpoint": "openartifact.api.graphs.node_types_overlay",
+   "include_in_schema": true,
+   "kind": "included",
+   "methods": [
+    "GET"
+   ],
+   "name": "node_types_overlay",
+   "path": "/api/node-types/overlay",
    "responses": [
     "401"
    ],
@@ -6465,7 +6483,8 @@
    "name": "list_providers",
    "path": "/api/providers",
    "responses": [
-    "401"
+    "401",
+    "422"
    ],
    "tags": [
     "providers"
@@ -7036,7 +7055,8 @@
    "name": "v1_list_providers",
    "path": "/api/v1/providers",
    "responses": [
-    "401"
+    "401",
+    "422"
    ],
    "tags": [
     "integration API"
