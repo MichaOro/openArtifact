@@ -1,0 +1,15 @@
+{# What the shell shows on every page and used to ask for after the first paint (web/shell_state.py): the STOP banner, and the data of the missed
+   notifications and of the unseen findings of the start. The banner is markup, visible without script (STOP is a safety control: the page says it at
+   once, at its final place, and the script only follows what changes). The other two are drawn by their components from the block, without a request.
+   static/js/shell-state.js reads the block once. `tojson` writes it safe for a script element. #}
+{% set stop = shell_state.get('stop') %}
+    <div class="stop-banner" data-stop-banner role="status" aria-live="polite"{% if not (stop and stop.active) %} hidden{% endif %}>
+        <div class="stop-banner__body">
+            <strong class="stop-banner__title">{{ t('stop.banner_title') }}</strong>
+            <span class="stop-banner__text">{{ t('stop.banner_text') }}</span>
+            <span class="stop-banner__problem" data-stop-problem role="alert" hidden></span>
+        </div>
+        <button type="button" class="button button--ghost button--sm is-danger" data-stop-off{% if not (stop and stop.available) %} hidden{% endif %}>{{ t('stop.banner_off') }}</button>
+    </div>
+{% if shell_state %}    <script type="application/json" id="shell-state">{{ shell_state|tojson }}</script>
+{% endif %}

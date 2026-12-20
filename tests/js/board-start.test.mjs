@@ -184,3 +184,18 @@ test("runs that cannot be read are left out and the board is still drawn", async
   await f.tick();
   assert.ok(f.log.includes("draw cards") && !f.log.includes("apply runs"));
 });
+
+test("what the first HTML answered is asked again, but only after the start has shown it (an earlier answer would be overwritten by the older one)", async () => {
+  const f = fake();
+  const asked = [];
+  const reloads = Object.fromEntries(["cards", "states", "labels", "sort"].map((name) => [name, () => asked.push(name)]));
+  const started = startBoard({ requests: f.requests, apply: f.apply, planned: f.plans, draw: f.draw });
+  recoverAtOpen(started, reloads, ["states", "sort"], started.done);
+  for (const name of NAMES) f.pending[name].resolve(name);
+  await f.tick();
+  assert.deepEqual(asked, [], "not before the answers are shown");
+  f.planned();
+  await started.done;
+  await f.tick();
+  assert.deepEqual(asked.sort(), ["sort", "states"], "the two the HTML answered, not labels or the cards");
+});

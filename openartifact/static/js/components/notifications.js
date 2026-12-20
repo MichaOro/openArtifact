@@ -16,6 +16,7 @@
  * that never gets one makes no request for them) and follow `settings.changed` without a reload. What stands and for how long is decided
  * by notification-model.js; this file draws it. */
 import { request } from "../http.js";
+import { takeShellState } from "../shell-state.js";
 import { t, plural } from "../i18n.js";
 import { connectEvents } from "../tasks/events.js";
 import { icon } from "./icons.js";
@@ -269,9 +270,9 @@ export function mountNotifications(doc = document) {
     popover(true);
   }
 
-  async function readMissed() {
+  async function readMissed(first = null) {
     try {
-      const view = missedView(await request(MISSED_URL), { t, plural });
+      const view = missedView(first ?? (await request(MISSED_URL)), { t, plural });
       if (view.cards.length) showOverview(view);
     } catch {
       /* no person acts, or the server cannot be reached: nothing is shown, and what was missed stays */
@@ -298,7 +299,7 @@ export function mountNotifications(doc = document) {
     },
     onClosed: () => {},
   });
-  readMissed();
+  readMissed(takeShellState("missed")); // the first HTML carried it (shell-state.js): the page's own opening asks for nothing
   return { host, stack, receive, disconnect, readMissed };
 }
 

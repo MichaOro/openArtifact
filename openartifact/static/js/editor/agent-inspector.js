@@ -19,14 +19,23 @@ import { t } from "../i18n.js";
 let agentsPromise = null;
 let providersPromise = null;
 
-/** The agents and providers, fetched once per page and again after `forget()`. */
-function lists() {
+/** The agents, fetched once per page and again after `forget()`. The card names need nothing else. */
+function agentList() {
   agentsPromise ??= listAgents().then((agents) => {
     rememberAgents(agents);
     return agents;
   });
+  return agentsPromise;
+}
+
+/** The providers, read when an agent inspector first draws (never at the start of an editor), once per page. */
+function providerList() {
   providersPromise ??= listProviders();
-  return Promise.all([agentsPromise, providersPromise]);
+  return providersPromise;
+}
+
+function lists() {
+  return Promise.all([agentList(), providerList()]);
 }
 
 export function forget() {
@@ -37,7 +46,7 @@ export function forget() {
 /** Load the agent names once, so the cards of a graph can show them (best effort). */
 export async function loadAgentNames() {
   try {
-    await lists();
+    await agentList();
   } catch {
     forget();
   }

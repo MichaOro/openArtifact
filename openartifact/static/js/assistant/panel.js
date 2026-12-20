@@ -4,8 +4,9 @@
  * (detail: `{ configured }`, after each check of the options).
  *
  * The open state is the attribute `data-assistant="open"` of <html> (set before first paint by early.js, so the CSS needs no script) and
- * `sessionStorage` (this tab only; closing does not delete anything). */
+ * the session storage of the registry (this tab only; closing does not delete anything). */
 import { request } from "../http.js";
+import { sessionArea } from "../storage.js";
 import { notConfigured, readOpen, visibleBox, writeOpen } from "./panel-model.js";
 
 const root = document.documentElement;
@@ -50,7 +51,7 @@ function render(open) {
 export function setOpen(open) {
   if (!panel || open === isOpen()) return;
   render(open);
-  writeOpen(window.sessionStorage, open);
+  writeOpen(sessionArea, open);
   if (open) {
     void panel.offsetWidth; // the panel is visible only after the style is applied, and only a visible element takes the focus
     panel.focus({ preventScroll: true });
@@ -75,7 +76,7 @@ function followKeyboard() {
 if (panel && toggle) {
   window.visualViewport?.addEventListener("resize", followKeyboard);
   window.visualViewport?.addEventListener("scroll", followKeyboard);
-  render(readOpen(window.sessionStorage)); // the same state early.js applied; this adds the notice
+  render(readOpen(sessionArea)); // the same state early.js applied; this adds the notice
   toggle.addEventListener("click", () => setOpen(!isOpen()));
   panel.querySelector("[data-assistant-close]").addEventListener("click", () => setOpen(false));
   panel.addEventListener("keydown", (event) => {

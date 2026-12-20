@@ -43,6 +43,17 @@ export class AlertBar {
     if (autoHide) this.timer = window.setTimeout(() => this.hide(), autoHide);
   }
 
+  /** Hides the bar only while it still shows `message`: a reader whose failure it said takes it away when that reader succeeds, and leaves
+   * the message of another reader's failure (the bar is shared and one message is on it at a time). */
+  hideIfShowing(message) {
+    if (!this.root.hidden && this.text.textContent === message) this.hide();
+  }
+
+  /** Shows `message` unless the bar shows another reader's message: that failure stays until its own reader recovers. */
+  showUnlessBusy(message, options) {
+    if (this.root.hidden || this.text.textContent === message) this.show(message, options);
+  }
+
   hide() {
     this.action = null;
     window.clearTimeout(this.timer);

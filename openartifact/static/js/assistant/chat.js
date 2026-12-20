@@ -21,6 +21,7 @@ import { renderMarkdown } from "../components/markdown.js";
 import { icon } from "../components/icons.js";
 import { attachTip } from "../components/info-tip.js";
 import { request } from "../http.js";
+import { sessionArea } from "../storage.js";
 import { language, plural, t } from "../i18n.js";
 import { connectEvents } from "../tasks/events.js";
 import { createCounter } from "./count-up.js";
@@ -107,7 +108,7 @@ function mount() {
 
   // ── the state ───────────────────────────────────────────────────────────────
   const state = {
-    id: readSession(window.sessionStorage),
+    id: readSession(sessionArea),
     status: "",
     error: null,
     messages: [],
@@ -326,7 +327,7 @@ function mount() {
     state.early = [];
     state.fresh = false;
     counter.reset();
-    writeSession(window.sessionStorage, null);
+    writeSession(sessionArea, null);
     stopPolling();
   }
 
@@ -377,7 +378,7 @@ function mount() {
         const created = await request(API, { method: "POST", body: JSON.stringify({ message: text }) });
         if (generation !== state.generation) return;
         state.id = created.id;
-        writeSession(window.sessionStorage, created.id);
+        writeSession(sessionArea, created.id);
         for (const data of state.early.splice(0)) takeRound(data);
         window.dispatchEvent(new Event("oa:assistant-session")); // a screen request that came before this answer waits for it (ui-context.js)
         changed();
@@ -451,7 +452,7 @@ function mount() {
   async function open(id) {
     forget();
     state.id = id;
-    writeSession(window.sessionStorage, id);
+    writeSession(sessionArea, id);
     state.failure = null;
     await read();
   }

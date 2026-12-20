@@ -207,3 +207,34 @@ def test_the_reference_pattern_is_the_one_of_the_engine() -> None:
     sample = "abcdefghijklmnopqrstuvwxyz012345"
     assert re.fullmatch(body_module._TOKEN.pattern.split("|")[0], f"${{card.{sample}}}")
     assert _CARD_REFERENCE.fullmatch(f"card.{sample}")
+
+
+def _counted_words(text: str, words: int) -> tuple[str, bool]:
+    """The word budget in its plainest form, to hold ``_walk`` against: the text up to ``words`` words (a word is a run of characters that are
+    no white space, wherever a ``$`` or a filled in value splits it in the token reader) and whether a further word was cut."""
+    out: list[str] = []
+    count = 0
+    for piece in re.findall(r"\S+|\s+", text):
+        if not piece.isspace() and (not out or out[-1].isspace()):
+            if count == words:
+                return "".join(out), True
+            count += 1
+        out.append(piece)
+    return "".join(out), False
+
+
+@pytest.mark.parametrize("words", [1, 2, 3, 5, 8, 60])
+def test_the_budgeted_walk_counts_words_as_a_plain_count_does(words: int) -> None:
+    samples = [
+        "a b c d e f g h i j",
+        "  leading and   gaps \t\n between ",
+        "pre$fix ${card.test} post$ $ $$ x${card.test}y ${card.test}${card.test} end",
+        "${card.test}\n${card.title} \u00a0unicode\u2003space ${card.nope} ${card.body}",
+        "one" + " word" * 100,
+        "",
+    ]
+    for body in samples:
+        resolved = resolve_body(body, CARD, None)
+        text = resolve_body(body, CARD, words)
+        expected, cut = _counted_words(resolved, words)
+        assert text == (expected.rstrip() + ELLIPSIS if cut else expected), body

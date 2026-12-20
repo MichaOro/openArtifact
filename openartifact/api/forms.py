@@ -7,6 +7,7 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from openartifact.api.contract import GATED, errors
 from openartifact.api.deps import SessionDep
@@ -32,6 +33,15 @@ def _with_layout(form: forms.FormManifest, saved: dict[str, Any], language: str)
     )
 
 
+async def read_form(request: Request, session: AsyncSession, name: str) -> dict[str, Any] | None:
+    """One form manifest as ``GET /api/forms/{name}`` answers it, in the language of the request; ``None`` for an unknown name (the route and
+    the first HTML of a page read it here)."""
+    form = request.app.state.forms.get(name)
+    if form is None:
+        return None
+    return _with_layout(form, await layout.load_all(session), language_for(request))
+
+
 @router.get(
     "",
     response_model=list[FormRead],
@@ -55,7 +65,7 @@ async def list_forms(request: Request, session: SessionDep) -> list[dict[str, An
 )
 async def get_form(name: str, request: Request, session: SessionDep) -> dict[str, Any]:
     """One form by name; 404 for an unknown one."""
-    form = request.app.state.forms.get(name)
-    if form is None:
+    found = await read_form(request, session, name)
+    if found is None:
         raise HTTPException(status_code=404, detail="Unknown form")
-    return _with_layout(form, await layout.load_all(session), language_for(request))
+    return found

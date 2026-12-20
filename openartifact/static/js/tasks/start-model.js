@@ -38,11 +38,18 @@ export function startBoard({ requests, apply, planned, draw }) {
 
 /**
  * The stream opened for the first time: what the start asked for is not asked again (the cards are 600 KB). What the start could not read,
- * now or later, is asked once more through its function in `reloads`; a request without one (the personal settings) is not.
+ * now or later, is asked once more through its function in `reloads`; a request without one (the personal settings) is not. What the start
+ * took from the first HTML (`older`, by name) is asked once the start has shown it: the HTML is older than the stream, and an event between the two was not heard.
  *
  * @param {{started: Record<string, Promise<unknown>>}} start the answer of `startBoard`
  * @param {Record<string, () => unknown>} reloads
+ * @param {string[]} [older] the names of the requests the document answered
+ * @param {Promise<unknown>} [shown] settles when the start has shown its answers; what `older` names is asked after it (an answer that came first
+ *   would be overwritten by the older one)
  */
-export function recoverAtOpen({ started }, reloads) {
-  for (const [name, reload] of Object.entries(reloads)) started[name]?.catch(() => reload());
+export function recoverAtOpen({ started }, reloads, older = [], shown = Promise.resolve()) {
+  for (const [name, reload] of Object.entries(reloads)) {
+    if (older.includes(name)) shown.then(reload, reload);
+    else started[name]?.catch(() => reload());
+  }
 }

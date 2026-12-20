@@ -21,34 +21,32 @@ IDENTITY = {"accept-encoding": "identity"}
 
 #: Read by a page on open but not counted by the ``sql`` section: the first page of the global execution list, as the page asks for it
 #: with no filter set (``listAllExecutions`` of ``executions/page.js``, ``limit`` is its page size of 50); what the guards page loads
-#: (``load`` of ``guards/library-page.js``: the library, the guard schema, the guard actions and the lanes); what every page's shell reads
-#: (``notifications.js`` asks for the notifications missed while no page was open).
+#: (``load`` of ``guards/library-page.js``: the library; its guard schema, guard actions and lanes are in the first HTML, ``web/first_data.py``); what every page's shell reads
+#: (``notifications.js`` asks for the notifications missed while no page was open; only at a reconnect now, the first HTML carries them).
 WIRE_ONLY = {
     "executions": "/api/executions?limit=50",
     "guards": "/api/guards",
-    "guard-schema": "/api/rules/schemas/guard",
-    "guard-actions": "/api/actions?purpose=guard",
     "notifications-missed": "/api/notifications/missed",
 }
 ENDPOINTS = {**BOARD, **EDITOR, **SETTINGS, **LISTS, **WIRE_ONLY}
-#: What the shell (``main.js``) reads on every page when it opens: the state of STOP (``stop-banner.js`` follows it, ``stop-state.js`` reads
-#: it when the event stream opens) and the notifications missed (``notifications.js``). The personal settings are not here: they are read
-#: when the first notification arrives, so a page that gets none never asks (the personal settings page reads them itself).
-SHELL_JSON = ("settings-stop", "notifications-missed")
+#: What the shell (``main.js``) reads on every page when it opens: nothing. The state of STOP, the notifications missed and the unseen findings of
+#: the start are written into the first HTML (``web/shell_state.py``), so they are in the ``html`` sizes and not asked for; ``stop-state.js``,
+#: ``notifications.js`` and ``findings-section.js`` ask again only at a reconnect. The personal settings are not here: they are read when the first
+#: notification arrives, so a page that gets none never asks (the personal settings page reads them itself).
+SHELL_JSON: tuple[str, ...] = ()
 _OPENING: dict[str, tuple[str, ...]] = {
     "board": tuple(BOARD),
-    "pipelines": ("pipelines",),
-    "pipeline-editor": ("pipeline", "node-types"),
-    "actions": ("actions",),
-    "action-editor": ("action-contract", "node-types"),
-    "guards": ("guards", "guard-schema", "guard-actions", "lanes"),
+    "pipelines": ("pipelines", "node-types-overlay"),
+    "pipeline-editor": ("pipeline", "node-types-overlay"),
+    "actions": ("actions", "node-types-overlay"),
+    "action-editor": ("action-contract", "node-types-overlay"),
+    "guards": ("guards",),
     "executions": ("executions",),
     "agents": ("agents",),
     "agent-editor": ("node-types",),
     "providers": ("providers",),
     "credentials": ("credentials",),
     "personal": (
-        "settings-personal",
         "settings-assistant",
         "settings-run-limits",
         "settings-storage",
@@ -58,6 +56,9 @@ _OPENING: dict[str, tuple[str, ...]] = {
 PAGE_JSON: dict[str, tuple[str, ...]] = {
     page: tuple(dict.fromkeys((*keys, *SHELL_JSON))) for page, keys in _OPENING.items()
 }
+#: The pages that read the catalogue of the node kinds (``/static/<build>/catalogue/node-types.<lang>.json``, immutable) when they open: the
+#: editors and the lists of pipelines and actions. It is not named by their HTML, so it is added to their static closure here.
+CATALOGUE_PAGES = ("pipelines", "pipeline-editor", "actions", "action-editor")
 _VERSIONED = r'(?:src|href)="(/static/v[0-9a-f]{12}/[^"]+)"'
 
 
@@ -104,7 +105,10 @@ def measure(client: TestClient, ids: dict[str, str]) -> WireReport:
     static: dict[str, int] = {}
     for key, page in html.items():
         total = 0
-        for url in static_urls(client, page):
+        wanted = static_urls(client, page)
+        if key in CATALOGUE_PAGES:
+            wanted.append(client.app._static_urls("catalogue/node-types.en.json"))  # type: ignore[attr-defined]
+        for url in wanted:
             if url not in known:
                 known[url] = wire_of(client, url)
             total += known[url]

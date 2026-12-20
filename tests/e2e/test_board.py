@@ -137,7 +137,7 @@ def test_an_expired_sign_in_with_a_card_open_by_its_link_comes_back_to_the_card(
 def test_a_refused_event_stream_is_reported_instead_of_leaving_a_stale_board(board: Board) -> None:
     board.create("Visible")
     board.page.route(
-        "**/api/events",
+        "**/api/events*",
         lambda route: route.fulfill(status=401, json={"detail": "Sign in"}),
     )
     board.open()
