@@ -157,7 +157,13 @@ def test_a_run_that_begins_while_the_event_stream_is_still_opening_is_on_the_boa
         f"/api/tasks/{task['id']}/run", json={"pipeline_id": pipeline["id"]}
     ).raise_for_status()
     for route in held:
-        route.continue_()  # the stream opens now: its open reads the runs again
+        # The stream opens now, and stays silent: no frame, and no reconnect for ten minutes. A run.updated event or a second open
+        # would show the run as well, so only the read at the first opening can.
+        route.fulfill(
+            status=200,
+            headers={"content-type": "text/event-stream", "cache-control": "no-store"},
+            body="retry: 600000\n\n",
+        )
 
     expect(board.card("Item").locator(".task-card__run")).to_have_text("Gap analysis · running")
     expect(board.card("Item")).to_have_class(re.compile("task-card--locked"))
