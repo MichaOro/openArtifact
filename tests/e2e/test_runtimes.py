@@ -198,7 +198,7 @@ def test_someone_who_may_not_read_the_runtimes_has_no_tab_and_the_page_still_wor
 def _hold_the_stream(page: Page) -> list[Route]:
     """Hold the event stream back until the test releases it (`_release`): the page reads the status again when the stream opens."""
     held: list[Route] = []
-    page.route("**/api/events", lambda route: held.append(route))
+    page.route("**/api/events*", lambda route: held.append(route))
     return held
 
 

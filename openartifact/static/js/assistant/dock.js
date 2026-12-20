@@ -3,8 +3,9 @@
  * DOM in both modes, only the container's style changes: no remount, so the typed text, the scroll position and the focus stay.
  *
  * State: the attribute `data-assistant-dock="floating"` on <html> plus the variables `--assistant-float-x/-y` (early.js sets them before
- * first paint) and `sessionStorage` (dock-model.js). The CSS also pulls the window back inside the viewport on its own, so a resize needs
+ * first paint) and the session storage of the registry (dock-model.js). The CSS also pulls the window back inside the viewport on its own, so a resize needs
  * no script; below 640 px the layout is the whole screen and this file does nothing (the stored place is kept for the way back). */
+import { sessionArea } from "../storage.js";
 import { canFloat, clampPos, defaultPos, dragPos, keyPos, readDock, readPos, writeDock, writePos } from "./dock-model.js";
 
 const root = document.documentElement;
@@ -12,13 +13,7 @@ const panel = document.querySelector("[data-assistant-panel]");
 const button = panel?.querySelector("[data-assistant-dock-toggle]");
 const handle = panel?.querySelector("[data-assistant-handle]");
 
-function storage() {
-  try {
-    return window.sessionStorage;
-  } catch {
-    return null;
-  }
-}
+const storage = () => sessionArea; // the registry's view of sessionStorage (storage.js): a blocked storage reads as nothing there
 
 const wide = () => canFloat(window.innerWidth);
 const isFloating = () => root.dataset.assistantDock === "floating";

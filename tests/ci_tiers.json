@@ -12,7 +12,7 @@
     "tests/test_credential_connection_tests.py", "tests/test_code_hardening.py", "tests/test_assistant_injection.py", "tests/test_assistant_deleting_setting.py",
     "tests/test_assistant_audit.py", "tests/test_operator_routes.py", "tests/test_maintenance.py",
     "tests/test_sqlite_shadow.py", "tests/sandbox/test_boundaries.py", "tests/sandbox/test_script_jobs.py", "tests/sandbox/test_egress.py",
-    "tests/e2e/test_access.py", "tests/e2e/test_logout_clear_cache.py", "tests/e2e/test_sso.py", "tests/e2e/test_credentials.py", "tests/e2e/test_csp.py",
+    "tests/e2e/test_access.py", "tests/e2e/test_logout_clear_cache.py", "tests/e2e/test_logout_wipe.py", "tests/e2e/test_stream_reopens.py", "tests/e2e/test_sso.py", "tests/e2e/test_credentials.py", "tests/e2e/test_csp.py",
     "tests/e2e/test_plaintext_secret_warning.py"
   ],
   "areas": [
@@ -270,7 +270,7 @@
       "name": "e2e-editor-nodes-extended", "tier": "extended",
       "reason": "convenience, variants and details of: the browser tests of the pipeline editor, the node menus and the settings dialogs",
       "patterns": [
-        "tests/e2e/test_code_syntax.py", "tests/e2e/test_editor.py", "tests/e2e/test_graph_interaction.py", "tests/e2e/test_graph_versions_panel.py",
+        "tests/e2e/test_node_type_catalogue.py", "tests/e2e/test_code_syntax.py", "tests/e2e/test_editor.py", "tests/e2e/test_graph_interaction.py", "tests/e2e/test_graph_versions_panel.py",
         "tests/e2e/test_connect_menu.py", "tests/e2e/test_dialog.py", "tests/e2e/test_node_settings.py",
         "tests/e2e/test_node_cards.py", "tests/e2e/test_mock_tab.py", "tests/e2e/test_execute_command.py",
         "tests/e2e/test_for_each_editor.py", "tests/e2e/test_if_conditions_dialog.py", "tests/e2e/test_branching.py", "tests/e2e/test_switch_window.py",
@@ -283,7 +283,7 @@
       "reason": "convenience, variants and details of: the browser tests of watching, stopping and reading an execution and of the dry run, beyond the smoke path",
       "patterns": [
         "tests/e2e/test_dry_run_tab.py", "tests/e2e/test_dry_run_live_flow.py", "tests/e2e/test_execution_flow.py",
-        "tests/e2e/test_execution_nodes.py", "tests/e2e/test_executions.py", "tests/e2e/test_executions_slots.py",
+        "tests/e2e/test_execution_nodes.py", "tests/e2e/test_executions.py", "tests/e2e/test_executions_slots.py", "tests/e2e/test_executions_first_page.py",
         "tests/e2e/test_execution_trace.py", "tests/e2e/test_stop_switch.py", "tests/e2e/test_execution_back.py",
         "tests/e2e/test_execution_failure.py", "tests/e2e/test_trace_pause.py",
         "tests/e2e/test_processing.py"
@@ -330,7 +330,7 @@
       "name": "performance-budgets", "tier": "core",
       "reason": "the counted budgets of the performance initiative (ADR-189): SQL statements, module graph and HTML size against their ceilings; in process, a few seconds, and the ratchet only works if every pull request runs them",
       "patterns": [
-        "tests/test_module_top_level_await.py", "tests/test_perf_budget_sql.py", "tests/test_perf_budget_pages.py", "tests/test_perf_budget_rules.py", "tests/test_perf_budget_wire.py"
+        "tests/test_module_top_level_await.py", "tests/test_perf_budget_sql.py", "tests/test_perf_budget_pages.py", "tests/test_perf_budget_rules.py", "tests/test_perf_budget_wire.py", "tests/test_providers_summary_sql.py"
       ]
     },
     {
@@ -351,7 +351,7 @@
       "name": "app-start-and-contracts", "tier": "core",
       "reason": "start of the application, configuration, event stream, public OpenAPI contract",
       "patterns": [
-        "tests/test_static_fast.py",
+        "tests/test_static_fast.py", "tests/test_node_type_catalogue.py",
         "tests/test_app.py", "tests/test_health.py", "tests/test_database_config.py",
         "tests/test_database_session.py", "tests/test_events.py", "tests/test_start_check.py"
       ]
@@ -371,7 +371,7 @@
       "reason": "create, save and move cards and lanes, rules, comments and questions, the integration API (v1), the board tools and what the server renders at first paint (collapsed lanes, lane headers, the settings tabs)",
       "patterns": [
         "tests/test_tasks.py", "tests/test_task_target.py", "tests/test_lanes.py", "tests/test_archive_filter.py",
-        "tests/test_first_paint_render.py", "tests/e2e/test_first_paint_structure.py", "tests/e2e/test_folded_lane_strip.py", "tests/e2e/test_lane_counts_as_drawn.py",
+        "tests/test_first_paint_render.py", "tests/e2e/test_first_paint_structure.py", "tests/e2e/test_folded_lane_strip.py", "tests/e2e/test_lane_counts_as_drawn.py", "tests/test_shell_state_in_the_html.py", "tests/e2e/test_shell_state_in_the_html.py", "tests/test_first_data_in_the_document.py", "tests/e2e/test_first_data_in_the_document.py",
         "tests/test_board_manifest.py", "tests/test_strip_icon.py", "tests/test_board_facts.py", "tests/test_board_lane_filter.py"
       ]
     },
@@ -510,7 +510,7 @@
         "tests/e2e/test_field_rows_and_names.py", "tests/e2e/test_repeat_editor.py",
         "tests/e2e/test_data_nodes_and_limits.py", "tests/e2e/test_size_limits_column.py", "tests/e2e/test_edit_fields_modes.py",
         "tests/e2e/test_persist_policy.py", "tests/e2e/test_on_failure.py", "tests/e2e/test_retry_setting.py",
-        "tests/e2e/test_skip_marker.py", "tests/e2e/test_handover_tool.py", "tests/e2e/test_action_contract.py",  "tests/e2e/test_editor_contract_requests.py",
+        "tests/e2e/test_skip_marker.py", "tests/e2e/test_handover_tool.py", "tests/e2e/test_action_contract.py",  "tests/e2e/test_editor_contract_requests.py", "tests/e2e/test_editor_providers_on_demand.py",
         "tests/e2e/test_action_purpose.py", "tests/e2e/test_workbench.py", "tests/e2e/test_workbench_upload.py",
         "tests/e2e/test_workbench_persisted.py", "tests/e2e/test_workbench_links.py",
         "tests/e2e/test_lists_ui.py", "tests/e2e/test_github_postgres.py", "tests/e2e/test_error_kind.py",
@@ -520,7 +520,7 @@
         "tests/e2e/test_retry_run.py", "tests/e2e/test_run_context.py", "tests/e2e/test_uncontrolled_overlay.py",
         "tests/e2e/test_weighted_quota.py", "tests/e2e/test_quota_settings.py",
         "tests/e2e/test_startup_findings_overlay.py", "tests/e2e/test_system_window.py",
-        "tests/e2e/test_data_storage.py", "tests/e2e/test_personal_form_redraw.py", "tests/e2e/test_panels_not_drawn_under_a_person.py"
+        "tests/e2e/test_data_storage.py", "tests/e2e/test_personal_form_redraw.py", "tests/e2e/test_storage_form_context.py", "tests/e2e/test_panels_not_drawn_under_a_person.py"
       ]
     },
     {
@@ -1156,6 +1156,8 @@
     "tests/test_weighted_quota.py::test_a_waiting_run_survives_a_restart_and_goes_on_as_the_same_execution": "core",
     "tests/test_weighted_quota.py::test_a_dry_run_neither_waits_nor_counts_for_the_quota": "core",
     "tests/test_weighted_quota.py::test_without_a_quota_nothing_waits_as_before_step_b": "core",
+    "tests/e2e/test_node_type_catalogue.py::test_the_kinds_the_editor_holds_are_what_the_node_types_answer_says": "core",
+    "tests/e2e/test_node_type_catalogue.py::test_the_editors_and_the_lists_ask_for_the_overlay_once_and_never_for_the_whole_answer": "core",
     "tests/test_workflows_tiers.py::test_ci_chooses_the_tests_by_tier_and_the_tier_is_core_unless_the_caller_says_full": "core"
   }
 }

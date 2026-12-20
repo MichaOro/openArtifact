@@ -47,6 +47,12 @@ class StopState(BaseModel):
     #: left out of the answer when it is empty.
     not_stopped: list[str] = []
 
+    def mark(self) -> str:
+        """A short text that changes whenever what a page shows of the switch changes (on or off, since when, offered or not): the page
+        carries it from its first HTML to the event stream, which then tells it the state if it has changed meanwhile."""
+        since = self.since.isoformat() if self.since else ""
+        return f"{int(self.active)}.{int(self.available)}.{since}"
+
     # No return annotation on purpose: pydantic takes the serialization schema of the document from the annotation, and ``dict[str, Any]``
     # (or ``Any``) would describe the answer as an object without fields. Without one, the schema is the model's own.
     @model_serializer(mode="wrap")

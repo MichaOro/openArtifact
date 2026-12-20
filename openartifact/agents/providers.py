@@ -34,7 +34,7 @@ from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlsplit
 
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -58,6 +58,7 @@ from openartifact.agents.schemas import (
     ModelRead,
     ModelUpdate,
     ProviderRead,
+    ProviderSummary,
     ProviderUpdate,
     ProviderWrite,
 )
@@ -144,27 +145,33 @@ class ProviderService:
         )
         names = {s.name for s in await self._secrets.names()}
         return ProviderRead(
-            id=provider.id,
-            kind=provider.kind,
-            name=provider.name,
-            base_url=base_url_of(provider),
-            secret_name=provider.secret_name,
-            secret_exists=bool(provider.secret_name) and provider.secret_name in names,
-            allow_http=provider.allow_http,
-            default_model=provider.default_model,
-            is_default=provider.is_default,
-            interfaces={
+            **self._row(provider, names),
+            models=[ModelRead.model_validate(m) for m in models],
+        )
+
+    def _row(self, provider: LlmProvider, secret_names: set[str]) -> dict[str, Any]:
+        """The fields a provider's read and its summary row have in common."""
+        return {
+            "id": provider.id,
+            "kind": provider.kind,
+            "name": provider.name,
+            "base_url": base_url_of(provider),
+            "secret_name": provider.secret_name,
+            "secret_exists": bool(provider.secret_name) and provider.secret_name in secret_names,
+            "allow_http": provider.allow_http,
+            "default_model": provider.default_model,
+            "is_default": provider.is_default,
+            "interfaces": {
                 name: InterfaceEntry.model_validate(entry)
                 for name, entry in ifaces.loads(provider.interfaces).items()
             },
-            checked_at=provider.checked_at,
-            check_ok=provider.check_ok,
-            check_message=provider.check_message,
-            models=[ModelRead.model_validate(m) for m in models],
-            warnings=self._warnings(provider),
-            created_at=provider.created_at,
-            updated_at=provider.updated_at,
-        )
+            "checked_at": provider.checked_at,
+            "check_ok": provider.check_ok,
+            "check_message": provider.check_message,
+            "warnings": self._warnings(provider),
+            "created_at": provider.created_at,
+            "updated_at": provider.updated_at,
+        }
 
     @staticmethod
     async def _find(session: AsyncSession, ref: str) -> LlmProvider:
@@ -180,6 +187,31 @@ class ProviderService:
         async with self._session() as session:
             rows = (await session.scalars(select(LlmProvider).order_by(LlmProvider.name))).all()
             return [await self._read(session, p) for p in rows]
+
+    async def list_summary(self) -> list[ProviderSummary]:
+        """All providers by name as rows: no model tables, only how many models each has and how many are on (three statements,
+        however many providers and models there are)."""
+        async with self._session() as session:
+            rows = (await session.scalars(select(LlmProvider).order_by(LlmProvider.name))).all()
+            counts = {
+                provider_id: (total, int(on or 0))
+                for provider_id, total, on in await session.execute(
+                    select(
+                        LlmModel.provider_id,
+                        func.count(),
+                        func.sum(case((LlmModel.enabled.is_(True), 1), else_=0)),
+                    ).group_by(LlmModel.provider_id)
+                )
+            }
+            names = {s.name for s in await self._secrets.names()}
+            return [
+                ProviderSummary(
+                    **self._row(provider, names),
+                    model_count=counts.get(provider.id, (0, 0))[0],
+                    enabled_model_count=counts.get(provider.id, (0, 0))[1],
+                )
+                for provider in rows
+            ]
 
     async def get(self, ref: str) -> ProviderRead:
         async with self._session() as session:

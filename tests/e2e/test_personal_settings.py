@@ -6,9 +6,10 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterator
+from urllib.parse import urlparse
 
 import pytest
-from playwright.sync_api import ConsoleMessage, Page, expect
+from playwright.sync_api import ConsoleMessage, Page, Route, expect
 
 from tests.e2e.conftest import BACKEND_DIR, _serve
 from tests.e2e.helpers import Board, eventually
@@ -232,6 +233,111 @@ def test_a_page_opened_on_the_storage_tab_asks_for_the_storage_status_once(
     expect(page.locator("[data-storage-facts]")).to_contain_text("Database file")
     expect(page.locator('input[data-field-key="storage_keep_executions"]')).to_be_visible()
     assert len(seen) == 1
+
+
+# ── a tab loads its data when it is first shown (ADR-192) ────────────────────────────────────────────────────
+
+TAB_DATA = {
+    "Execution": ["/api/settings/run-limits"],
+    "Assistant": [
+        "/api/settings/assistant",
+        "/api/settings/assistant/options",
+        "/api/forms/assistant",
+        "/api/settings/handbook",
+    ],
+}
+
+
+def _tab_requests(page: Page) -> list[str]:
+    seen: list[str] = []
+    paths = {path for each in TAB_DATA.values() for path in each}
+    page.on(
+        "request",
+        lambda request: (
+            seen.append(urlparse(request.url).path)
+            if request.method == "GET" and urlparse(request.url).path in paths
+            else None
+        ),
+    )
+    return seen
+
+
+def test_the_general_tab_asks_for_nothing_of_the_other_tabs(page: Page, base_url: str) -> None:
+    seen = _tab_requests(page)
+    page.goto(f"{base_url}/settings/personal")
+    expect(page.get_by_label(SWITCH)).to_be_visible()
+    page.wait_for_load_state("networkidle")
+    assert seen == []
+
+
+@pytest.mark.parametrize("tab", list(TAB_DATA))
+def test_a_tab_asks_for_its_data_once_when_it_is_first_shown(
+    page: Page, base_url: str, tab: str
+) -> None:
+    seen = _tab_requests(page)
+    page.goto(f"{base_url}/settings/personal")
+    expect(page.get_by_label(SWITCH)).to_be_visible()
+    page.get_by_role("tab", name=tab).click()
+    eventually(lambda: sorted(seen), sorted(TAB_DATA[tab]), page=page)
+    page.get_by_role("tab", name="General").click()
+    page.get_by_role("tab", name=tab).click()
+    page.wait_for_load_state("networkidle")
+    assert sorted(seen) == sorted(TAB_DATA[tab])
+
+
+@pytest.mark.parametrize("tab", list(TAB_DATA))
+def test_a_page_opened_on_a_tab_asks_for_that_tab_only(page: Page, base_url: str, tab: str) -> None:
+    seen = _tab_requests(page)
+    page.goto(f"{base_url}/settings/personal#{tab.lower()}")
+    eventually(lambda: sorted(seen), sorted(TAB_DATA[tab]), page=page)
+    page.wait_for_load_state("networkidle")
+    assert sorted(seen) == sorted(TAB_DATA[tab])
+
+
+def test_the_assistant_tab_keeps_its_size_while_its_data_is_on_the_way(
+    page: Page, base_url: str
+) -> None:
+    held: list[Route] = []
+    for path in TAB_DATA["Assistant"]:
+        page.route(f"**{path}", lambda route: held.append(route))
+    page.goto(f"{base_url}/settings/personal")
+    expect(page.get_by_label(SWITCH)).to_be_visible()
+    page.get_by_role("tab", name="Assistant").click()
+    eventually(lambda: len(held), len(TAB_DATA["Assistant"]), page=page)
+
+    def below_the_notes() -> float:
+        """The height from the top of the form to the foot of the panel: the warning above it is content (it appears when no provider is set), not a loading state."""
+        return float(
+            page.evaluate(
+                "() => document.querySelector('#st-panel-assistant').getBoundingClientRect().bottom"
+                " - document.querySelector('[data-assistant-form]').getBoundingClientRect().top"
+            )
+        )
+
+    waiting = below_the_notes()
+    for route in held:
+        route.continue_()
+    expect(page.locator("[data-assistant-form] [data-field-key]").first).to_be_visible()
+    page.wait_for_load_state("networkidle")
+    assert abs(below_the_notes() - waiting) <= 1
+
+
+def test_a_retry_after_a_failed_load_reads_only_the_tabs_that_were_shown(
+    page: Page, base_url: str
+) -> None:
+    seen = _tab_requests(page)
+    page.goto(f"{base_url}/settings/personal")
+    expect(page.get_by_label(SWITCH)).to_be_visible()
+    page.get_by_role("tab", name="Execution").click()
+    eventually(lambda: seen, ["/api/settings/run-limits"], page=page)
+    page.get_by_role("tab", name="General").click()  # the address names General again
+    page.route("**/api/settings/personal", lambda route: route.abort(), times=1)
+    page.reload()
+    expect(page.get_by_role("alert")).to_be_visible()
+    seen.clear()
+    page.get_by_role("button", name=re.compile("retry", re.I)).click()
+    page.wait_for_load_state("networkidle")
+    assert seen == []  # the reload opened General: no other tab was shown, so none is read
 
 
 # ── a tab the installation hides (ADR-131, addendum 19) ──────────────────────────────────────────────────────

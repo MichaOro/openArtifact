@@ -11,7 +11,7 @@ import { formatTime } from "../tasks/history-format.js";
 import { isPlainHttp } from "./model.js";
 import { OPENAI_CHAT, fieldsOf, interfaceNames, interfacesFrom, needsHttpConfirmation, offeredAddress } from "./provider-interfaces.js";
 import { FIXED_KINDS, firstKind, isFixed, isOffered, isOpenCodeOnly, nameAfterKindChange, shownAddress } from "./provider-kinds.js";
-import { addModel, checkProvider, createProvider, deleteModel, deleteProvider, listProviders, listSecrets, putSecret, refreshModels, testProvider, updateModel, updateProvider } from "./api.js";
+import { addModel, checkProvider, createProvider, deleteModel, deleteProvider, getProvider, listProviderSummary, listSecrets, putSecret, refreshModels, testProvider, updateModel, updateProvider } from "./api.js";
 import { chip, el } from "./view.js";
 import { t } from "../i18n.js";
 import { request } from "../http.js";
@@ -27,6 +27,8 @@ const KINDS = { openrouter: t("agents.providers_page.openrouter"), openai_compat
 const INTERFACES = { [OPENAI_CHAT]: t("providers.interface_openai_chat"), anthropic_messages: t("providers.interface_messages") };
 
 let providers = [];
+/** The model tables read so far, by provider id: only a row that is open has one (the list brings the rows without them). */
+let modelTables = new Map();
 /** Which providers have their model list open, and what is typed into its filter. */
 const openModels = new Set();
 const filters = new Map();
@@ -232,12 +234,37 @@ function modelRow(provider, model) {
   return row;
 }
 
+/** The model table of a provider: the one read with the list (an open row) or one read now. A row that was closed is read when it is opened. */
+async function modelsOf(id) {
+  if (!modelTables.has(id)) modelTables.set(id, (await getProvider(id)).models);
+  return modelTables.get(id);
+}
+
 function modelsBlock(provider) {
   const block = el("details", "ag-models");
   block.open = openModels.has(provider.id);
-  block.addEventListener("toggle", () => (block.open ? openModels.add(provider.id) : openModels.delete(provider.id)));
-  const enabled = provider.models.filter((m) => m.enabled).length;
-  block.append(el("summary", "", t("agents.providers_page.models_enabled_length_switched", { enabled, length: provider.models.length })));
+  const summary = el("summary", "");
+  const count = (models) => {
+    const enabled = models ? models.filter((m) => m.enabled).length : provider.enabled_model_count;
+    summary.textContent = t("agents.providers_page.models_enabled_length_switched", { enabled, length: models ? models.length : provider.model_count });
+  };
+  count(modelTables.get(provider.id));
+  block.append(summary);
+  const show = async () => {
+    try {
+      const models = await modelsOf(provider.id);
+      list.replaceChildren(...models.map((model) => modelRow(provider, model)));
+      count(models);
+      apply();
+    } catch {
+      modelTables.delete(provider.id); // the next opening asks again
+    }
+  };
+  block.addEventListener("toggle", () => {
+    if (!block.open) return openModels.delete(provider.id);
+    openModels.add(provider.id);
+    if (!modelTables.has(provider.id)) show();
+  });
   const tools = el("div", "ag-models__tools");
   const list = el("ul", "ag-model-list");
   list.setAttribute("aria-label", t("agents.providers_page.models_name", { name: provider.name }));
@@ -261,8 +288,8 @@ function modelsBlock(provider) {
     nameField.append(name);
     tools.append(nameField, tool(t("agents.providers_page.add_model"), "plus", add, t("agents.providers_page.add_model_name_by_hand", { name: provider.name })));
   }
-  list.append(...provider.models.map((model) => modelRow(provider, model)));
   block.append(tools, list);
+  if (modelTables.has(provider.id)) list.replaceChildren(...modelTables.get(provider.id).map((model) => modelRow(provider, model)));
   apply();
   return block;
 }
@@ -331,7 +358,10 @@ function render() {
 
 async function load() {
   try {
-    providers = await listProviders();
+    const open = [...openModels]; // the rows that are open are read with the list, so they do not jump
+    const [rows, ...tables] = await Promise.all([listProviderSummary(), ...open.map((id) => getProvider(id).then((one) => one.models, () => null))]);
+    modelTables = new Map(open.flatMap((id, i) => (tables[i] && rows.some((row) => row.id === id) ? [[id, tables[i]]] : [])));
+    providers = rows;
     render();
   } catch {
     banner.show(t("agents.providers_page.providers_could_not_be_loaded"), { retry: true });

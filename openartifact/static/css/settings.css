@@ -75,3 +75,13 @@
 .tp__desc { padding-left: 1.75rem; color: var(--color-text-muted); font-size: 0.75rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tp__hint { margin: 0; padding: var(--space-2); border: 1px solid var(--glass-border); border-radius: var(--radius-md); color: var(--color-text-muted); font-size: 0.8125rem; }
 .tp__hint[hidden] { display: none; }
+
+/* The form of the Assistant tab is read when the tab is first shown: until it is drawn, its place has the size it will have (one column below
+   52rem, two above, as .fv-grid), so the Save button and what follows do not move when the data arrives. */
+[data-assistant-form]:empty { min-height: 52rem; }
+@media (min-width: 52rem) { [data-assistant-form]:empty { min-height: 29rem; } }
+/* The Handbook section of that tab: its state line and source line are drawn when the data arrives; each holds the place of one line until then
+   (a loaded handbook adds rows below, as the server's state decides). */
+[data-handbook-source]:empty { min-height: 1lh; }
+[data-handbook-facts]:empty { min-height: 1lh; }
+@media (max-width: 640px) { [data-handbook-facts]:empty { min-height: calc(2lh + var(--space-1)); } }

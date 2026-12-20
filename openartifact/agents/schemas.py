@@ -693,3 +693,28 @@ class ProviderRead(BaseModel):
     warnings: list[str] = Field(default_factory=list)
     created_at: UtcDateTime
     updated_at: UtcDateTime
+
+
+class ProviderSummary(BaseModel):
+    """A provider as a row, without its model tables (``GET /api/providers?view=summary``): every field of
+    :class:`ProviderRead` but ``models``, which one provider's own read (``GET /api/providers/{ref}``) brings. ``model_count`` is
+    how many models it has, ``enabled_model_count`` how many of them are switched on. Never an API key either."""
+
+    id: str
+    kind: str
+    name: str
+    base_url: str
+    secret_name: str | None
+    secret_exists: bool
+    allow_http: bool
+    default_model: str | None
+    is_default: bool
+    interfaces: dict[str, InterfaceEntry] = Field(default_factory=dict)
+    checked_at: UtcDateTime | None
+    check_ok: bool | None
+    check_message: str | None
+    model_count: int
+    enabled_model_count: int
+    warnings: list[str] = Field(default_factory=list)
+    created_at: UtcDateTime
+    updated_at: UtcDateTime

@@ -1,5 +1,5 @@
 /* Copy and paste of nodes, without a DOM: what a copy holds, and the plan of what a paste creates. The editor
- * (editor.js) keeps the clipboard (localStorage, so another action or pipeline editor can paste it) and makes the
+ * (editor.js) keeps the clipboard (the tab's session storage, so another action or pipeline editor of the same tab can paste it; a sign-out removes it, ADR-194) and makes the
  * calls the plan describes.
  *
  * A copy is the chosen nodes and the connections between them (a stage takes its actions along); the fixed nodes

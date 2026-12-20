@@ -95,6 +95,7 @@
   "/api/lanes/{lane}/rules",
   "/api/lanes/{lane}/rules/preview",
   "/api/node-types",
+  "/api/node-types/overlay",
   "/api/node-types/syntax-check",
   "/api/notifications",
   "/api/notifications/missed",
@@ -285,7 +286,7 @@
   "/api/v1/ui-layouts/{kind}/{name}/export",
   "/health"
  ],
- "openapi_sha256": "37a482f42ab647f9d617a89a1976d3f508736e4ba34384f5d73f90befc4fe7b1",
+ "openapi_sha256": "ef1354c6b1e50ce4c5db4b4266f5fb529a6c840442a3e955ed101e819319e915",
  "routes": [
   {
    "endpoint": "fastapi.applications.FastAPI.setup.<locals>.openapi",
@@ -1703,6 +1704,23 @@
    ],
    "name": "list_node_types",
    "path": "/api/node-types",
+   "responses": [
+    "401"
+   ],
+   "tags": [
+    "node-types"
+   ]
+  },
+  {
+   "dependencies": [],
+   "endpoint": "openartifact.api.graphs.node_types_overlay",
+   "include_in_schema": true,
+   "kind": "included",
+   "methods": [
+    "GET"
+   ],
+   "name": "node_types_overlay",
+   "path": "/api/node-types/overlay",
    "responses": [
     "401"
    ],
@@ -6465,7 +6483,8 @@
    "name": "list_providers",
    "path": "/api/providers",
    "responses": [
-    "401"
+    "401",
+    "422"
    ],
    "tags": [
     "providers"
@@ -7036,7 +7055,8 @@
    "name": "v1_list_providers",
    "path": "/api/v1/providers",
    "responses": [
-    "401"
+    "401",
+    "422"
    ],
    "tags": [
     "integration API"
@@ -8590,6 +8610,7 @@
    "responses": [
     "200",
     "401",
+    "422",
     "503"
    ],
    "tags": [
@@ -8597,7 +8618,10 @@
    ]
   },
   {
-   "dependencies": [],
+   "dependencies": [
+    "openartifact.web.shell_state.load_shell_state",
+    "openartifact.web.first_data.first_data.<locals>.load"
+   ],
    "endpoint": "openartifact.web.routes.index",
    "include_in_schema": false,
    "kind": "included",
@@ -8610,7 +8634,10 @@
    "tags": []
   },
   {
-   "dependencies": [],
+   "dependencies": [
+    "openartifact.web.shell_state.load_shell_state",
+    "openartifact.web.first_data.first_data.<locals>.load"
+   ],
    "endpoint": "openartifact.web.routes.pipelines",
    "include_in_schema": false,
    "kind": "included",
@@ -8623,7 +8650,9 @@
    "tags": []
   },
   {
-   "dependencies": [],
+   "dependencies": [
+    "openartifact.web.shell_state.load_shell_state"
+   ],
    "endpoint": "openartifact.web.routes.pipeline_editor",
    "include_in_schema": false,
    "kind": "included",
@@ -8636,7 +8665,10 @@
    "tags": []
   },
   {
-   "dependencies": [],
+   "dependencies": [
+    "openartifact.web.shell_state.load_shell_state",
+    "openartifact.web.first_data.first_data.<locals>.load"
+   ],
    "endpoint": "openartifact.web.routes.actions",
    "include_in_schema": false,
    "kind": "included",
@@ -8649,7 +8681,9 @@
    "tags": []
   },
   {
-   "dependencies": [],
+   "dependencies": [
+    "openartifact.web.shell_state.load_shell_state"
+   ],
    "endpoint": "openartifact.web.routes.action_editor",
    "include_in_schema": false,
    "kind": "included",
@@ -8662,7 +8696,10 @@
    "tags": []
   },
   {
-   "dependencies": [],
+   "dependencies": [
+    "openartifact.web.shell_state.load_shell_state",
+    "openartifact.web.first_data.first_data.<locals>.load"
+   ],
    "endpoint": "openartifact.web.routes.guards",
    "include_in_schema": false,
    "kind": "included",
@@ -8675,7 +8712,9 @@
    "tags": []
   },
   {
-   "dependencies": [],
+   "dependencies": [
+    "openartifact.web.shell_state.load_shell_state"
+   ],
    "endpoint": "openartifact.web.routes.executions",
    "include_in_schema": false,
    "kind": "included",
@@ -8688,7 +8727,9 @@
    "tags": []
   },
   {
-   "dependencies": [],
+   "dependencies": [
+    "openartifact.web.shell_state.load_shell_state"
+   ],
    "endpoint": "openartifact.web.routes.agents",
    "include_in_schema": false,
    "kind": "included",
@@ -8701,7 +8742,9 @@
    "tags": []
   },
   {
-   "dependencies": [],
+   "dependencies": [
+    "openartifact.web.shell_state.load_shell_state"
+   ],
    "endpoint": "openartifact.web.routes.agent_editor",
    "include_in_schema": false,
    "kind": "included",
@@ -8714,7 +8757,9 @@
    "tags": []
   },
   {
-   "dependencies": [],
+   "dependencies": [
+    "openartifact.web.shell_state.load_shell_state"
+   ],
    "endpoint": "openartifact.web.routes.providers",
    "include_in_schema": false,
    "kind": "included",
@@ -8727,7 +8772,9 @@
    "tags": []
   },
   {
-   "dependencies": [],
+   "dependencies": [
+    "openartifact.web.shell_state.load_shell_state"
+   ],
    "endpoint": "openartifact.web.routes.credentials",
    "include_in_schema": false,
    "kind": "included",
@@ -8753,7 +8800,10 @@
    "tags": []
   },
   {
-   "dependencies": [],
+   "dependencies": [
+    "openartifact.web.shell_state.load_shell_state",
+    "openartifact.web.first_data.first_data.<locals>.load"
+   ],
    "endpoint": "openartifact.web.routes.personal",
    "include_in_schema": false,
    "kind": "included",
@@ -8766,7 +8816,9 @@
    "tags": []
   },
   {
-   "dependencies": [],
+   "dependencies": [
+    "openartifact.web.shell_state.load_shell_state"
+   ],
    "endpoint": "openartifact.web.routes.execution_flow",
    "include_in_schema": false,
    "kind": "included",

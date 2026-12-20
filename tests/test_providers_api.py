@@ -1350,3 +1350,51 @@ def test_openrouter_without_the_messages_path_gets_no_interface_and_the_test_sti
     assert tested["ok"] is True
     assert tested["detected_interfaces"] == {}
     assert ("messages_detect", True) not in _steps(tested)
+
+
+# ── the summary view: rows without the model tables ────────────────────
+
+
+def test_the_summary_view_lists_the_rows_without_models_and_with_their_counts(
+    api: TestClient, llm: FakeLlm
+) -> None:
+    first = make_provider(api, llm)
+    other = make_provider(api, llm, name="Other", is_default=False)
+    api.post(f"/api/providers/{other['id']}/models", json={"model_id": "own"}).raise_for_status()
+    summary = api.get("/api/providers?view=summary")
+    assert summary.status_code == 200, summary.text
+    rows = {row["name"]: row for row in summary.json()}
+    assert list(rows) == ["Local", "Other"]  # by name, like the full list
+    assert all("models" not in row for row in rows.values())
+    assert (rows["Local"]["model_count"], rows["Local"]["enabled_model_count"]) == (2, 1)
+    assert (rows["Other"]["model_count"], rows["Other"]["enabled_model_count"]) == (3, 2)
+    assert API_KEY not in summary.text
+    assert rows["Local"]["secret_name"] == "LLM_KEY" and rows["Local"]["secret_exists"] is True
+    assert first["id"] == rows["Local"]["id"]
+
+
+def test_a_summary_row_has_every_field_of_the_full_row_but_the_models(
+    api: TestClient, llm: FakeLlm
+) -> None:
+    make_provider(api, llm)
+    (full,) = api.get("/api/providers").json()
+    (row,) = api.get("/api/providers?view=summary").json()
+    counts = {"model_count": len(full["models"]), "enabled_model_count": 1}
+    assert row == {**{k: v for k, v in full.items() if k != "models"}, **counts}
+
+
+def test_the_list_without_a_view_is_the_full_list_and_another_view_is_refused(
+    api: TestClient, llm: FakeLlm
+) -> None:
+    provider = make_provider(api, llm)
+    assert api.get("/api/providers").json() == [provider]
+    assert api.get("/api/providers?view=everything").status_code == 422
+
+
+def test_the_models_of_one_provider_come_from_its_own_read(api: TestClient, llm: FakeLlm) -> None:
+    provider = make_provider(api, llm)
+    (row,) = api.get("/api/providers?view=summary").json()
+    assert "models" not in row
+    assert [m["model_id"] for m in api.get(f"/api/providers/{row['id']}").json()["models"]] == [
+        m["model_id"] for m in provider["models"]
+    ]

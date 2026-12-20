@@ -5,6 +5,8 @@
  * that the pages registered and sends ONE answer to `POST /api/assistant/sessions/{id}/ui-context`. The server takes it only for that
  * request id. A page names what it can say through `registerScreenReader`; what is not registered is not read, and no other window than the
  * application is ever looked at. */
+import { fetchChecked } from "../http.js";
+import { sessionArea } from "../storage.js";
 import { connectEvents } from "../tasks/events.js";
 import { readSession } from "./chat-model.js";
 import { buildReport } from "./ui-context-model.js";
@@ -39,7 +41,7 @@ let latest = 0; // only the newest request is waited for: the server waits for o
  * id yet waits for the panel to store it (no timer, nothing is read meanwhile) instead of dropping the request. */
 function storedSession() {
   return new Promise((resolve) => {
-    window.addEventListener(SESSION_STORED, () => resolve(readSession(window.sessionStorage)), { once: true });
+    window.addEventListener(SESSION_STORED, () => resolve(readSession(sessionArea)), { once: true });
   });
 }
 
@@ -47,11 +49,11 @@ async function answer({ session_id: sessionId, request_id: requestId }) {
   if (!sessionId || !requestId) return;
   const mine = ++latest;
   // the tab of this conversation answers: a stored id is compared at once (a stranger's is ignored here), a tab with none waits for it
-  if (sessionId !== (readSession(window.sessionStorage) ?? (await storedSession()))) return;
+  if (sessionId !== (readSession(sessionArea) ?? (await storedSession()))) return;
   if (mine !== latest) return; // a newer request has come meanwhile
   if (document.visibilityState !== "visible") return; // a tab in the background does not
   try {
-    await fetch(`/api/assistant/sessions/${encodeURIComponent(sessionId)}/ui-context`, {
+    await fetchChecked(`/api/assistant/sessions/${encodeURIComponent(sessionId)}/ui-context`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
       body: JSON.stringify({ request_id: requestId, ...readScreen() }),
