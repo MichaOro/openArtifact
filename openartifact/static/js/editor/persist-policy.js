@@ -34,7 +34,11 @@ export function isTextEditing(tagName, inputType = "") {
 const dirty = new Set(); // {isDirty(), commit()} of every field that has text not saved yet
 const inflight = new Set();
 
-/** Remember a save so that a draw waiting for the field can wait for the save as well. */
+/**
+ * Remember a write so that whoever reads a setting, or draws it, can wait for it. A text field tracks its save here, and the editor's one save path of a setting (`Editor.#saveSetting`) tracks the
+ * part that is the request and its answer: from the moment the request is sent until the node the page holds has the answer or the refusal is known.
+ * What a save does after that (the canvas, a reload of the graph) is not tracked there, because it may itself wait for the writes on their way and would then wait for itself.
+ */
 export function trackSave(promise) {
   inflight.add(promise);
   const done = () => inflight.delete(promise);
@@ -48,11 +52,17 @@ export function registerDirty(entry) {
   return () => dirty.delete(entry);
 }
 
-/** Save every field with unsaved text now (closing the dialog, switching the node): the requests start at once. */
-export function flushDirty() {
+/**
+ * Save every field with unsaved text now (closing the dialog, switching the node): the requests start at once. The promise settles when they are answered, and so are the saves
+ * that were already on their way, whoever sent them (a field left a moment ago, a control that saves at once, another step of the Mapping tab) and those that began meanwhile: what a
+ * caller reads after it, such as the history of the Mapping tab reading a setting, is what the server kept.
+ */
+export async function flushDirty() {
   for (const entry of dirty) if (entry.element && !entry.element.isConnected) dirty.delete(entry); // drawn away
   const pending = [...dirty].filter((entry) => entry.isDirty()).map((entry) => entry.commit());
-  return Promise.allSettled(pending);
+  const settled = await Promise.allSettled([...pending, ...inflight]);
+  while (inflight.size) await Promise.allSettled([...inflight]); // a write that began meanwhile: nothing is on its way when this returns
+  return settled;
 }
 
 /** Bind the policy's events to an element. `commit(event)` saves; `onEnter` marks that a draw after this save may restore the caret. */

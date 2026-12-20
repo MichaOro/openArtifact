@@ -244,6 +244,10 @@ class EventBus:
 #: A stream asks whether its session is still usable at most this often while events keep it busy (a quiet one asks at every heartbeat).
 CHECK_EVERY = 15.0
 
+#: A check that raises is no answer: the stream stays open and asks again at the next occasion. This many failures in a row end it
+#: (one answer, true or false, ends the count), so a database that is gone does not keep streams nobody can vouch for.
+CHECK_FAILURES_BEFORE_END = 3
+
 #: ``() -> still allowed``: the caller's own test (the core does not know sessions); ``None`` means no test.
 StreamCheck = Callable[[], Awaitable[bool]]
 
@@ -262,21 +266,45 @@ async def event_stream(
 
     ``check`` says whether the client may still listen (its session was not revoked or has not expired). It is asked at every
     heartbeat and, so that a busy stream ends too, before an event is yielded when ``check_every`` seconds of ``clock`` have gone
-    by since the last answer. A ``False`` or a failing check ends the stream.
+    by since the last asking. A ``False`` ends the stream at once. A check that raises is no answer (the database may be locked for a
+    moment): the stream stays open and the check is asked again at the next occasion; ``CHECK_FAILURES_BEFORE_END`` failures in a row
+    end it, and any answer resets the count.
+
+    How long a revoked session can keep listening, counted from its last check before the revoke. A quiet stream asks at every
+    ``heartbeat`` (``CHECK_EVERY`` does not matter there): one answer false ends it at the next heartbeat (15 s), one raise and then an
+    answer false at the second (30 s), and ``CHECK_FAILURES_BEFORE_END`` raises at the third (45 s), each plus the time the checks take.
+    A busy stream asks before an event once ``check_every`` has passed, so two asks are at most just under twice ``check_every``
+    apart (events a little less than a heartbeat apart keep the heartbeat from firing): an answer false ends it within 30 s, a raise
+    and then an answer false within 60 s, and ``CHECK_FAILURES_BEFORE_END`` raises within 90 s (none of these bounds is reached).
     """
     queue = bus.subscribe()
     asked = clock()
+    failures = 0
 
     async def allowed() -> bool:
-        nonlocal asked
+        nonlocal asked, failures
         asked = clock()
         if check is None:
             return True
         try:
-            return await check()
+            answer = await check()
         except Exception:
-            logger.warning("The check of an event stream failed, ending the stream", exc_info=True)
-            return False
+            failures += 1
+            if failures >= CHECK_FAILURES_BEFORE_END:
+                logger.warning(
+                    "The check of an event stream failed %d times in a row, ending the stream",
+                    failures,
+                    exc_info=True,
+                )
+                return False
+            logger.warning(
+                "The check of an event stream failed (%d in a row), the stream stays open",
+                failures,
+                exc_info=True,
+            )
+            return True
+        failures = 0
+        return answer
 
     try:
         yield "retry: 3000\n\n"

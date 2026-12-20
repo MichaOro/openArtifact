@@ -239,8 +239,48 @@ def test_a_remembered_place_is_kept_when_the_start_fails_in_a_way_that_is_no_ref
 # ── S3: a card is parked only by a run that ended done ───────────────────────────────
 
 
+class _PassFirst:
+    """The pass (``CardWakes.sweep``, run by the watch loop every 30 seconds) ends the waiting of a card before the end of its run looks at it. The pass commits
+    the row and writes the entry after that commit, in a session of its own; the end of the run then finds nothing to end and writes no entry. The entry is held
+    until the test lets it go, so the order is certain: the row is gone and the entry is not there yet."""
+
+    def __init__(self, api: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+        self._api = api
+
+        async def make() -> tuple[asyncio.Event, asyncio.Event]:
+            return asyncio.Event(), asyncio.Event()
+
+        reached, self._release = _in_app(api, make)
+        noted = wakes.CardWakes._noted
+        after_run = wakes.CardWakes.after_run
+
+        async def held(service: Any, task_id: str, number: int, outcome: str, **facts: Any) -> Any:
+            if outcome == card_waits.RELEASED:
+                reached.set()  # the row is committed, the entry is not written
+                await self._release.wait()
+            return await noted(service, task_id, number, outcome, **facts)
+
+        async def pass_first(service: Any, task_id: str, execution_id: str) -> None:
+            self._pass = asyncio.ensure_future(service.sweep())
+            await reached.wait()
+            await after_run(service, task_id, execution_id)
+
+        monkeypatch.setattr(wakes.CardWakes, "_noted", held)
+        monkeypatch.setattr(wakes.CardWakes, "after_run", pass_first)
+        _service(api)._engine.on_run_over = _service(
+            api
+        ).after_run  # the engine holds the method it was given
+
+    def let_go(self) -> None:
+        async def release() -> None:
+            self._release.set()
+
+        _in_app(self._api, release)
+
+
+@pytest.mark.parametrize("pass_first", [False, True], ids=["end_of_run", "pass_first"])
 def test_a_run_that_fails_after_it_parked_the_card_leaves_nothing_waiting(
-    api: TestClient, monkeypatch: pytest.MonkeyPatch
+    api: TestClient, monkeypatch: pytest.MonkeyPatch, pass_first: bool
 ) -> None:
     assert put_rules(api, "done", meaning("done")).status_code == 200
     parent = make_task(api, "Parent")
@@ -256,15 +296,24 @@ def test_a_run_that_fails_after_it_parked_the_card_leaves_nothing_waiting(
         return await original(self, walk, definition_id, current, *rest)
 
     monkeypatch.setattr(RunEngine, "_record", failing)
-    assert _run(api, parent, _pipeline(api)).status_code == 201
-    run = wait_for_run(api, parent, "failed")
-    monkeypatch.setattr(RunEngine, "_record", original)
-    wait_until(
-        lambda: _row(api, parent), lambda found: found is None
-    )  # the block was written, the run failed: it is not parked
-    assert [(e["outcome"], e["reason"]) for e in _entries(api, parent)] == [
-        ("released", wakes.NOT_DONE)
-    ]
+    held = _PassFirst(api, monkeypatch) if pass_first else None
+    hook = _Hook(api)
+    try:
+        assert _run(api, parent, _pipeline(api)).status_code == 201
+        run = wait_for_run(api, parent, "failed")
+        monkeypatch.setattr(RunEngine, "_record", original)
+        wait_until(
+            lambda: _row(api, parent), lambda found: found is None
+        )  # the block was written, the run failed: it is not parked
+        # the row goes in one commit and the entry that says why is written after it, by the end of the run or by the pass that came first: the end of the
+        # look of the service is no sign that the entry is there
+        hook.waited_for(run["execution_id"])
+        if held is not None:
+            held.let_go()
+        entries = wait_until(lambda: _entries(api, parent), bool)  # the entry is the named state
+    finally:
+        hook.close()
+    assert [(e["outcome"], e["reason"]) for e in entries] == [("released", wakes.NOT_DONE)]
     _finish(api, child)
     assert _wake(api, child).outcome == wakes.NOT_WAITING, "no wake continues a failed run"
     assert _comments(api, parent) == []

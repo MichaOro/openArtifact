@@ -125,13 +125,43 @@ function showLaneHeader(config) {
   rulesDialog.laneHeaderChanged(config);
 }
 
-/** Show the lanes everywhere: board, and the open artifact dialog's lane chip and rail. */
-function showLanes(lanes) {
+let lanesEvents = 0; // how many board.lanes events came by the stream: each carries every lane as committed, so it is newer than every read asked before it
+
+/** Draw the lanes everywhere: board, and the open artifact dialog's lane chip and rail. */
+function drawLanes(lanes) {
   board.setLanes(lanes);
   if (artifactDialog.modal.isOpen) {
     const status = artifactDialog.currentStatus();
     artifactDialog.setLane(status, board.laneTitle(status), board.laneHue(status));
   }
+}
+
+/** Show the lanes of the answer of the page's own change (they carry every lane). It has no order against a read: its change may be committed before or after the read is served. */
+function showLanes(lanes) {
+  drawLanes(lanes);
+}
+
+/** Show the lanes of a board.lanes event of the stream. */
+function showLanesEvent(lanes) {
+  lanesEvents += 1;
+  drawLanes(lanes);
+}
+
+let lanesAsked = 0; // how many reads of the lanes were asked: their order
+let lanesApplied = 0; // the order of the newest read whose answer was applied
+
+/** Ask for the lanes and show the answer. A read is dropped if a board.lanes event came since it was asked (it is newer than what the server read: it is
+ * published after its commit, and the read is asked after the stream opened), or if a read asked after it was applied already. Otherwise it is applied: an
+ * older read that answers first stands until the newer one answers. Applying a read, or showing the answer of the page's own change, never stops a read. */
+function readLanes() {
+  const events = lanesEvents;
+  lanesAsked += 1;
+  const asked = lanesAsked;
+  return listLanes().then((lanes) => {
+    if (lanesEvents !== events || lanesApplied > asked) return;
+    lanesApplied = asked;
+    drawLanes(lanes);
+  });
 }
 
 const history = new HistoryTab({
@@ -905,7 +935,7 @@ function markDone(task, trigger) {
 
 /** The progress of a parent follows its children: a child that arrived, moved or went is a reason to read its parent again (ADR-109). */
 function refreshParent(id) {
-  if (!id || !board.tasks.has(id)) return;
+  if (!id || !board.known(id)) return; // the parent's own task.created may still wait for its frame
   getTask(id).then((task) => board.upsert(task)).catch(() => {});
 }
 
@@ -985,7 +1015,7 @@ connectEvents({
     };
     if (first) recoverAtOpen(first, reloads);
     else Object.values(reloads).forEach((reload) => reload());
-    listLanes().then(showLanes).catch(() => {});
+    readLanes().catch(() => {});
     listLaneHeader().then(showLaneHeader).catch(() => {});
     listFields().then(showFields).catch(() => {});
     // always read at the open, the first one too: a run that began between the early read of the start and the stream's opening is only here
@@ -1013,13 +1043,14 @@ connectEvents({
       if (type === "comment.deleted") history.handleEvent(type, data); // its entry in the timeline becomes "deleted a comment"
     } else if (type === "task.deleted") {
       if (artifactDialog.readOnly && artifactDialog.editing?.id === data.id) artifactDialog.modal.close();
-      if (!board.tasks.has(data.id)) board.queueLoad(); // an archived card is gone: the count of archived cards of its parent changes
-      const parent = board.tasks.get(data.id)?.parent_id;
+      const known = board.known(data.id); // its task.created may still wait for its frame
+      if (!known) board.queueLoad(); // an archived card is gone: the count of archived cards of its parent changes
+      const parent = known?.parent_id;
       board.queueRemove(data.id);
       refreshParent(parent);
       processing.remove(data.id);
     }
-    else if (type === "board.lanes") showLanes(data.lanes);
+    else if (type === "board.lanes") showLanesEvent(data.lanes);
     else if (type === "task.questions") board.setOpenQuestions(data.task_id, data.open_questions); // the "waiting for you" chip follows (ADR-103)
     else if (type === "board.states") showStates(data);
     else if (type === "board.labels") showLabelList(data);
@@ -1049,7 +1080,7 @@ connectEvents({
       // no card: the notifications of the shell show it (components/notifications.js)
     } else if (type === "task.created" || type === "task.updated" || type === "task.moved") { // the other kinds of event carry no card
       if (artifactDialog.readOnly && artifactDialog.editing?.id === data.id) artifactDialog.modal.close(); // it left the archive (here or elsewhere)
-      const formerParent = board.tasks.get(data.id)?.parent_id; // read before the card is replaced: the parent it may have left
+      const formerParent = board.known(data.id)?.parent_id; // read before the card is replaced: the parent it may have left
       board.queueUpsert(data); // task.created / task.updated / task.moved: drawn with the other events of the frame
       for (const parent of parentsToRefresh(formerParent, data.parent_id)) refreshParent(parent);
       artifactDialog.refreshView(data);

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { FIELDS, LONG_TEXT_KINDS, RUN_FIELDS, SIZE_FIELDS, longerThan, longerWarning, placeOfError, saveBody } from "../../openartifact/static/js/settings/run-limits-model.js";
+import { FIELDS, LONG_TEXT_KINDS, RUN_FIELDS, SIZE_FIELDS, editedSince, longerThan, longerWarning, placeOfError, saveBody } from "../../openartifact/static/js/settings/run-limits-model.js";
 
 const SAVED = {
   max_steps: 1000, time_limit_minutes: 0, list_max_items: 200, loop_max_rounds: 100, workbench_max_files: 50,
@@ -67,4 +67,9 @@ test("the warning names the count and says the texts stay whole; none when nothi
     "1 saved text is longer than 100,000 characters (1 card). It stays whole and readable, nothing is cut; to save it again, shorten it or raise the length.");
   assert.equal(longerWarning(LONG, 100000),
     "4 saved texts are longer than 100,000 characters (2 cards, 1 comment, 1 agent prompt). They stay whole and readable, nothing is cut; to save one of them again, shorten it or raise the length.");
+});
+
+test("the fields typed on while a save was on its way are the ones whose number is not the one that was sent", () => {
+  assert.deepEqual(editedSince(SAVED, SAVED), []);
+  assert.deepEqual(editedSince(SAVED, { ...SAVED, list_max_items: 55, value_max_kib: 1 }), ["list_max_items", "value_max_kib"]);
 });

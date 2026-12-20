@@ -45,16 +45,25 @@ def _row(runtime: str, **extra: Any) -> dict[str, Any]:
 
 
 def _fake(page: Page, rows: list[dict[str, Any]], *, on_post: Any = None) -> list[str]:
-    """Answer the runtimes endpoint with ``rows``; a POST is recorded and answered by ``on_post(runtime, path)``."""
+    """Answer the runtimes endpoint with ``rows``; a POST is recorded and answered by ``on_post(runtime, path)``.
+
+    Like the server, the status after an order says what the order left: the row of that runtime is the one the POST answered.
+    So a read that the page makes late (the stream opens: ``onOpen`` reads again) cannot undo the outcome."""
     posts: list[str] = []
+    current = list(rows)
 
     def handle(route: Route) -> None:
         request = route.request
         if request.method == "GET":
-            route.fulfill(json=rows)
+            route.fulfill(json=current)
             return
         posts.append(request.url.split("/api/settings/runtimes/")[1])
-        route.fulfill(json=on_post(request.url))
+        answer = on_post(request.url)
+        current[:] = [
+            answer["runtime"] if r["runtime"] == answer["runtime"]["runtime"] else r
+            for r in current
+        ]
+        route.fulfill(json=answer)
 
     page.route("**/api/settings/runtimes**", handle)
     return posts
@@ -186,26 +195,80 @@ def test_someone_who_may_not_read_the_runtimes_has_no_tab_and_the_page_still_wor
     expect(page.locator("#st-panel-runtimes")).to_be_hidden()
 
 
-def test_a_status_that_cannot_be_read_says_so_in_the_tab_and_offers_to_try_again(
-    signed_in: Page, agents_url: str
-) -> None:
-    page = signed_in
+def _hold_the_stream(page: Page) -> list[Route]:
+    """Hold the event stream back until the test releases it (`_release`): the page reads the status again when the stream opens."""
+    held: list[Route] = []
+    page.route("**/api/events", lambda route: held.append(route))
+    return held
+
+
+def _release(page: Page, held: list[Route]) -> None:
+    """Let the stream open. The page re-reads once its forms are built (``onOpen`` does nothing before), so they are the named state."""
+    expect(page.locator('[data-form="general"] [data-field-key]').first).to_be_attached()
+    eventually(lambda: bool(held), True, page=page)
+    for route in held:
+        route.continue_()
+
+
+def _failing_status(page: Page) -> tuple[dict[str, bool], list[int]]:
+    """The runtimes status fails (500) until ``answers["failing"]`` is cleared; ``answered`` gets one entry per answer sent."""
     answers = {"failing": True}
+    answered: list[int] = []
 
     def handle(route: Route) -> None:
         if answers["failing"]:
             route.fulfill(status=500, json={"detail": "boom"})
         else:
             route.fulfill(json=[_row("claude_code"), _row("opencode")])
+        answered.append(1)
 
     page.route("**/api/settings/runtimes**", handle)
+    return answers, answered
+
+
+def test_a_status_that_cannot_be_read_says_so_in_the_tab_and_offers_to_try_again(
+    signed_in: Page, agents_url: str
+) -> None:
+    """The page reads the status again when the event stream opens (a change between the first read and the open would be missed). The
+    stream is held back until the status has failed twice, so a status that succeeds only afterwards cannot replace the error by itself
+    before the click."""
+    page = signed_in
+    held = _hold_the_stream(page)
+    answers, answered = _failing_status(page)
     page.goto(f"{agents_url}/settings/personal#runtimes")
     panel = page.locator("[data-runtimes-panel]")
     expect(panel.get_by_role("alert")).to_have_text("The runtimes could not be read.")
+    assert len(answered) == 1
+    _release(page, held)
+    eventually(
+        lambda: len(answered) == 2, True, page=page
+    )  # the second read is answered (it fails as well)
+    expect(panel.get_by_role("alert")).to_have_text(
+        "The runtimes could not be read."
+    )  # a re-read that fails keeps the error
+    expect(panel.get_by_role("button", name="Try again")).to_have_count(1)
     answers["failing"] = False
     panel.get_by_role("button", name="Try again").click()
     expect(panel.locator("[data-runtime]")).to_have_count(2)
     expect(panel.get_by_role("alert")).to_have_count(0)
+    assert len(answered) == 3
+
+
+def test_a_status_that_could_not_be_read_is_read_again_when_the_stream_opens_and_replaces_the_error(
+    signed_in: Page, agents_url: str
+) -> None:
+    page = signed_in
+    held = _hold_the_stream(page)
+    answers, answered = _failing_status(page)
+    page.goto(f"{agents_url}/settings/personal#runtimes")
+    panel = page.locator("[data-runtimes-panel]")
+    expect(panel.get_by_role("alert")).to_have_text("The runtimes could not be read.")
+    answers["failing"] = False
+    _release(page, held)  # the stream opens: the page reads the status again, no click
+    expect(panel.locator("[data-runtime]")).to_have_count(2)
+    expect(panel.get_by_role("alert")).to_have_count(0)
+    expect(panel.get_by_role("button", name="Try again")).to_have_count(0)
+    assert len(answered) == 2
 
 
 def test_a_row_with_a_reason_keeps_a_tooltip_on_its_focusable_disabled_button(
@@ -236,33 +299,90 @@ def test_a_row_with_a_reason_keeps_a_tooltip_on_its_focusable_disabled_button(
     expect(done.locator(".card-label")).to_have_text("Installed 1.19.6")
 
 
+def test_a_row_drawn_again_under_the_focused_button_keeps_the_focus_and_one_tooltip(
+    signed_in: Page, agents_url: str
+) -> None:
+    """The event stream opens (or opens again) after a person has tabbed to the button: the status is read again and the rows are
+    drawn again. The page holds the stream back with ``page.route`` until the button has the focus, which is the order that
+    run 50548265112 of the merge train hit by chance."""
+    page = signed_in
+    held = _hold_the_stream(page)
+    blocked = {"can_install": False, "reason": "network off", "reason_code": "network_off"}
+    reads: list[int] = []
+
+    def handle(route: Route) -> None:
+        reads.append(1)
+        route.fulfill(json=[_row("claude_code", **blocked)])
+
+    page.route("**/api/settings/runtimes**", handle)
+    page.goto(f"{agents_url}/settings/personal#runtimes")
+    # the page reads the status again on an open stream only once its forms are built: wait for them, they are the named state
+    expect(page.locator('[data-form="general"] [data-field-key]').first).to_be_attached()
+    install = page.locator('[data-runtime="claude_code"] [data-install]')
+    expect(install).to_have_attribute("aria-disabled", "true")
+    install.focus()
+    expect(page.get_by_role("tooltip")).to_contain_text("The network for agents is off")
+    eventually(lambda: bool(held), True, page=page)
+    assert len(reads) == 1
+    for route in held:
+        route.continue_()  # the stream opens: the page reads the status again and draws the rows again
+    eventually(lambda: len(reads) > 1, True, page=page)
+    expect(page.get_by_role("tooltip")).to_have_count(1)
+    expect(page.get_by_role("tooltip")).to_contain_text("The network for agents is off")
+    expect(install).to_be_focused()
+
+
 def test_while_an_install_runs_the_row_is_busy_and_a_second_order_says_busy(
     signed_in: Page, agents_url: str
 ) -> None:
     page = signed_in
     held: list[Route] = []
-    row = _row("claude_code")
+    reads: list[int] = []
+    running: list[str] = []  # the install the server runs now (empty before the order arrives)
+
+    def rows() -> list[dict[str, Any]]:
+        # like the server (`RuntimeManager.status`): while an install runs its row says so and no order can be given
+        busy = bool(running)
+        return [
+            _row(key, installing=running == [key], can_install=not busy)
+            for key in ("claude_code", "opencode")
+        ]
 
     def handle(route: Route) -> None:
         if route.request.method == "GET":
-            route.fulfill(json=[row, _row("opencode")])
+            reads.append(1)
+            route.fulfill(json=rows())
         elif route.request.url.endswith("/claude_code/install"):
+            running.append("claude_code")
             held.append(route)  # the install is on its way until the test answers it
         else:
             route.fulfill(status=409, json={"detail": "busy"})
 
+    stream = _hold_the_stream(page)
     page.route("**/api/settings/runtimes**", handle)
     page.goto(f"{agents_url}/settings/personal#runtimes")
     claude = page.locator('[data-runtime="claude_code"]')
-    claude.locator("[data-install]").click()
     install = claude.locator("[data-install]")
+    other = page.locator('[data-runtime="opencode"] [data-install]')
+    expect(install).to_have_text("Install")
+    install.click()
     expect(install).to_have_text("Installing...")
     expect(install).to_have_attribute("aria-busy", "true")
     expect(install).to_have_attribute("aria-disabled", "true")
-    page.locator('[data-runtime="opencode"] [data-install]').click()
-    expect(page.locator("[data-alert]")).to_contain_text("Another install is running")
-    expect(claude.locator("[data-install]")).to_have_text("Install")  # the row is read again
     assert len(held) == 1
+    # the page has not read that an install runs (the stream is held): the other row still takes an order, and the server says busy
+    other.click()
+    expect(page.locator("[data-alert]")).to_contain_text("Another install is running")
+    expect(other).to_be_disabled()  # the row is read again and says an install runs
+    expect(install).to_have_text(
+        "Installing..."
+    )  # the server says this row installs: the read keeps it busy
+    # the stream opens during the install: the page reads the status again and keeps the row busy
+    before = len(reads)
+    _release(page, stream)
+    eventually(lambda: len(reads) > before, True, page=page)
+    expect(install).to_have_text("Installing...")
+    expect(install).to_have_attribute("aria-busy", "true")
     held[0].abort()
 
 

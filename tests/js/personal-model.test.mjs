@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-const { clearableKeys, isSendable } = await import("../../openartifact/static/js/settings/personal-model.js");
+const { clearableKeys, contextChanged, fieldKeys, isSendable, mayDraw } = await import("../../openartifact/static/js/settings/personal-model.js");
 
 // /api/forms leaves a null default out (exclude_none): such a field has no `default` key at all
 const manifest = {
@@ -33,4 +33,27 @@ test("a select with a default (the decimal separator, card #454) is not clearabl
   assert.equal(isSendable("decimal_separator", null, keys), false, "emptied: not sent");
   assert.equal(isSendable("decimal_separator", ",", keys), true);
   assert.equal(isSendable("decimal_separator", ".", keys), true, "the default itself is sent (it stores the default)");
+});
+
+test("a context changes a form only through the entries of the keys the form draws", () => {
+  const keys = fieldKeys(manifest);
+  assert.deepEqual([...keys].sort(), ["execution_quota", "flag", "quota_weight_internal", "run_limit", "zero"]);
+  const before = { defaults: { storage_keep_executions: 50 }, maxima: {}, on_values: {} };
+  assert.equal(contextChanged(before, structuredClone(before), new Set(["storage_keep_executions"])), false); // the same status
+  assert.equal(contextChanged(before, { ...before, defaults: { storage_keep_executions: 60 } }, new Set(["storage_keep_executions"])), true);
+  assert.equal(contextChanged(before, { ...before, defaults: { storage_keep_executions: 60 } }, keys), false); // a form that draws none of them
+  assert.equal(contextChanged({}, { maxima: { storage_step_output_kib: 100 } }, new Set(["storage_step_output_kib"])), true); // the first status
+});
+
+test("a form is not drawn while a number waits, whatever arrives; what arrives unasked also waits for a save and for the person", () => {
+  const idle = { waiting: false, saving: false, unasked: true, focusInside: false };
+  assert.equal(mayDraw(idle), true, "a form the person is not in is drawn at once");
+  assert.equal(mayDraw({ ...idle, focusInside: true }), false, "the person is in the form");
+  assert.equal(mayDraw({ ...idle, saving: true }), false, "a save is on its way: its answer is the newer truth");
+  for (const unasked of [true, false]) assert.equal(mayDraw({ ...idle, waiting: true, unasked }), false, `a typed number waits (unasked: ${unasked})`);
+});
+
+test("the answer to the person's own action is drawn under them", () => {
+  const answer = { waiting: false, saving: true, unasked: false, focusInside: true };
+  assert.equal(mayDraw(answer), true);
 });

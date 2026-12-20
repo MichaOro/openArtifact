@@ -2,7 +2,7 @@
  *
  * A resume of the board (`Board.load`) used to run the whole render of every card. A card is drawn again only when something its render reads has
  * changed: its WHOLE JSON, and the board-context stamp (what the render reads that is not in the card): the titles of the cards it refers to, its
- * run and its lock, the style of its lane, the lanes' meanings, the language, and whether the built-in marks run. `updated_at` is not the key: a
+ * run and its lock, the style of its lane, the lanes' meanings, the language, and whether the built-in marks run, and what the foreign parts of the card slots answer for it (a part may answer from its own state). `updated_at` is not the key: a
  * rule change, a state rename, a personal setting or a child move changes marks, chips or progress and leaves it as it was (the card sweeper keeps
  * it on purpose). Pure: no DOM, the board hands in the context. */
 import { cardPreview, previewSegments } from "./body-model.js";
@@ -18,10 +18,13 @@ export function referencedNumbers(task) {
  * The key of a card's render.
  * @param {object} task the card as the server sent it
  * @param {{titleOf: (number: number) => string|undefined, runOf: (id: string) => object|undefined, locked: (id: string) => boolean,
- *   laneStyle: (laneId: string) => string, lanes: string, language: string, marks: boolean}} context
+ *   laneStyle: (laneId: string) => string, lanes: string, language: string, marks: boolean,
+ *   foreign?: (task: object, card: any) => string|null}} context `foreign`: what the foreign card parts answer for the card (a string; null: no part is
+ *   foreign, nothing is asked and the key is what it was)
+ * @param {any} [card] handed to `context.foreign` (the parts may read it)
  * @returns {string}
  */
-export function renderKey(task, context) {
+export function renderKey(task, context, card = null) {
   const run = context.runOf(task.id);
   const stamp = [
     referencedNumbers(task).map((number) => [number, context.titleOf(number) ?? null]),
@@ -32,6 +35,8 @@ export function renderKey(task, context) {
     context.lanes,
     context.language,
   ];
+  const foreign = context.foreign?.(task, card) ?? null;
+  if (foreign !== null) stamp.push(foreign);
   return `${JSON.stringify(task)}\n${JSON.stringify(stamp)}`;
 }
 

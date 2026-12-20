@@ -5,7 +5,7 @@
  * Both are idempotent, so the same change arriving twice is harmless.
  * Content is always set via textContent (never innerHTML). */
 import { applyMarks, applyTone } from "./card-marks.js";
-import { foreignFns, shows } from "./board-parts.js";
+import { cardActionsOf, cardChipsOf, foreignFns, foreignStamp, shows } from "./board-parts.js";
 import { cardChips } from "./card-chips.js";
 import { waitingCount } from "./question-model.js";
 import { childrenWaiting } from "./wait-model.js";
@@ -214,6 +214,7 @@ export class Board {
         if (lane.strip.firstChild) lane.strip.replaceChildren(); // an unfolded lane keeps no icons
         continue;
       }
+      if (!this.loaded) continue; // the server's strip stays until the first list is drawn (ADR-190)
       const known = [...lane.list.children].map((card) => ({ card, task: this.tasks.get(card.dataset.taskId) })).filter((entry) => entry.task);
       const items = known.filter(({ card }) => !card.hidden).map(({ task }) => ({ id: task.id, number: task.number, title: task.title }));
       syncCardIcons(lane.strip, items, layoutOf(known.map(({ task }) => task.number))); // the lines follow ALL cards of the lane, a search or the grouped view does not change them
@@ -374,27 +375,15 @@ export class Board {
 
   /** The chips the foreign parts of `openartifact.board.card-parts` give this card, drawn like the card's own; a part that throws gives none. */
   #extraChips(task, card) {
-    const chips = [];
-    for (const part of this.parts.cardFns) {
-      let given;
-      try {
-        given = part(task, card);
-      } catch (problem) {
-        console.error("openartifact.board.card-parts: a part failed and is skipped for this card", problem);
-        continue;
-      }
-      for (const chip of Array.isArray(given) ? given : [given]) {
-        if (!chip || typeof chip.text !== "string") continue;
-        const item = document.createElement("li");
-        item.className = "card-label card-tag";
-        item.dataset.chipKind = "extra";
-        applyTone(item, { tone: chip.tone ?? "neutral", hex: chip.hex });
-        item.textContent = chip.text;
-        item.title = chip.title ?? chip.text;
-        chips.push(item);
-      }
-    }
-    return chips;
+    return cardChipsOf(this.parts.cardFns, task, card).map((chip) => {
+      const item = document.createElement("li");
+      item.className = "card-label card-tag";
+      item.dataset.chipKind = "extra";
+      applyTone(item, { tone: chip.tone ?? "neutral", hex: chip.hex });
+      item.textContent = chip.text;
+      item.title = chip.title ?? chip.text;
+      return item;
+    });
   }
 
   /** The buttons the foreign parts of `openartifact.board.card-actions` give this card (one entry of the card's icon row, left of the watch icon and
@@ -413,15 +402,7 @@ export class Board {
       icons.add({ key: "actions", element: row });
     }
     const buttons = [];
-    for (const part of this.parts.actionFns) {
-      let action;
-      try {
-        action = part(task);
-      } catch (problem) {
-        console.error("openartifact.board.card-actions: a part failed and is skipped for this card", problem);
-        continue;
-      }
-      if (!action || typeof action.run !== "function") continue;
+    for (const action of cardActionsOf(this.parts.actionFns, task)) {
       const button = document.createElement("button");
       button.type = "button";
       button.className = "icon-button icon-button--quiet icon-button--sm";
@@ -455,6 +436,13 @@ export class Board {
     }
     this.cardIcons.set(card, icons);
     return icons;
+  }
+
+  /** A card as the board will know it once the events that came before are applied: the one place that reads a card for a live event. An event of
+   * the card that waits for its frame is read from the queue and NOT applied (a burst stays one draw per frame); an unknown card is `undefined`. */
+  known(id) {
+    if (this.feed.has(id)) return this.feed.peek(id);
+    return this.tasks.get(id);
   }
 
   /** Whether the acting person watches a card (ADR-149 addendum 1): the watch icon in the card's corner appears or goes at once. */
@@ -733,9 +721,9 @@ export class Board {
         [...this.tasks.keys()].filter((id) => !seen.has(id)).forEach((id) => this.remove(id));
         tasks.forEach((task) => this.upsert(task));
       });
+      this.loaded = true; // before the strips follow the cards
       this.#refresh();
       this.onChange?.();
-      this.loaded = true;
       this.#clearError();
     } catch (error) {
       this.showError(error.message || t("tasks.board.artifacts_could_not_be_loaded"), { retry: true });
@@ -755,6 +743,7 @@ export class Board {
       lanes: JSON.stringify(this.laneMeanings().map(({ id, meaning }) => [id, meaning])),
       language: language(),
       marks: this.parts.marks,
+      foreign: (task, card) => foreignStamp(this.parts, task, card), // what the foreign card parts answer for a card is part of what its render reads
     };
     try {
       change();
@@ -813,7 +802,7 @@ export class Board {
       card = this.#createCard(task);
       this.cards.set(task.id, card);
     }
-    if (this.batching) this.memo.render(task.id, renderKey(task, this.renderContext), () => this.#renderContent(card, task)); // a resume or a frame of events draws a card only when what its render reads changed
+    if (this.batching) this.memo.render(task.id, renderKey(task, this.renderContext, card), () => this.#renderContent(card, task)); // a resume or a frame of events draws a card only when what its render reads changed
     else {
       this.feed.settle(task.id); // the answer of the server or the user's own change is newer than an event still waiting for its frame
       this.#renderContent(card, task);
@@ -1259,6 +1248,7 @@ export class Board {
 
   #updateCounts() {
     this.#renderStrips();
+    if (!this.loaded) return; // the counts the server drew stay until the first list is drawn (ADR-190)
     const inAccordions = (status) => (this.grouping ? laneGrouped([...this.tasks.values()], this.grouping.hidden, status) : 0);
     this.lanes.forEach((lane, status) => {
       const { section, list, count } = lane;

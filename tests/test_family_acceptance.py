@@ -176,6 +176,38 @@ def _closed(api: TestClient, top: dict[str, Any]) -> None:
     wait_until(lambda: _statuses(api, top), lambda found: bool(found) and set(found) == {"done"})
 
 
+def _watch_ends(
+    api: TestClient, *, gate: asyncio.Event | None = None, gated: frozenset[str] = frozenset()
+) -> set[str]:
+    """Remember the executions whose end the service of the wakes has looked at (``RunEngine.on_run_over``, told after the card is free and its end action is
+    done); the set is filled as they come. ``gate``: the end of a run of a card in ``gated`` is held back until it is set, so that a test can let the rest go
+    first."""
+    engine = api.app.state.engine  # type: ignore[attr-defined]
+    told = engine.on_run_over
+    looked_at: set[str] = set()
+
+    async def watching(task_id: str, execution_id: str) -> None:
+        if gate is not None and task_id in gated:
+            await gate.wait()
+        await told(task_id, execution_id)
+        looked_at.add(execution_id)
+
+    engine.on_run_over = watching
+    return looked_at
+
+
+def _every_end_looked_at(api: TestClient, tasks: list[dict[str, Any]], looked_at: set[str]) -> bool:
+    """Every execution of ``tasks`` is done and the service of the wakes has looked at its end: what a run that ended without parking left remembered
+    for its card is dropped then, and not when the card has moved to its done lane (the run is still ending), and not when the card above has closed."""
+    for task in tasks:
+        found = api.get(f"/api/tasks/{task['id']}/executions").json()["items"]
+        if not found or {str(e["status"]) for e in found} != {"done"}:
+            return False
+        if not {str(e["id"]) for e in found} <= looked_at:
+            return False
+    return True
+
+
 @pytest.mark.parametrize(
     "names",
     [("Report", "Chapter", "Section"), ("Delivery", "Parcel", "Item")],
@@ -186,11 +218,14 @@ def test_three_levels_close_from_the_bottom_and_the_top_card_closes_exactly_once
 ) -> None:
     assert put_rules(api, "done", meaning("done")).status_code == 200
     top, middles, leaves, pipeline = _tree(api, names)
+    looked_at = _watch_ends(api)
     assert (
         api.post(f"/api/tasks/{top['id']}/run", json={"pipeline_id": pipeline["id"]}).status_code
         == 201
     )
     _closed(api, top)
+    # the top card closes while the run of a card in the middle that woke it is still ending: what it left remembered is dropped at that end, after the close
+    wait_until(lambda: _every_end_looked_at(api, [top, *middles], looked_at), bool, timeout=90)
     assert _comments(api, top) == [CLOSED], "once, not once for each of the four cards below"
     # how many runs a card needed depends on who was faster: a card whose children were all done when it reached the node went on at once (one run), the
     # others parked and were continued by the wake (two); what must hold is that none needed more, and that each closed once
@@ -205,6 +240,29 @@ def test_three_levels_close_from_the_bottom_and_the_top_card_closes_exactly_once
     progress = read(api, top)
     assert (progress["children_done"], progress["children_total"]) == (2, 2)
     assert progress["waiting_for_children"] is False
+
+
+def test_a_card_in_the_middle_still_ends_its_run_when_the_top_card_has_closed(
+    api: TestClient,
+) -> None:
+    """The order in which the row of a middle card was read too early: the top card is continued by the wake that a middle card sends from inside its run, so it
+    can close before that run is over. The end of the runs of the middle cards is held back here: the top card closes, the wait for the end of every run is not
+    met, and it is met when the ends go on (and then nothing is left parked or remembered)."""
+    assert put_rules(api, "done", meaning("done")).status_code == 200
+    top, middles, _leaves, pipeline = _tree(api, ("Report", "Chapter", "Section"))
+    gate = asyncio.Event()
+    looked_at = _watch_ends(api, gate=gate, gated=frozenset(m["id"] for m in middles))
+    api.post(f"/api/tasks/{top['id']}/run", json={"pipeline_id": pipeline["id"]}).raise_for_status()
+    _closed(api, top)
+    assert not _every_end_looked_at(api, [top, *middles], looked_at), "the ends are held back"
+
+    async def let_go() -> None:
+        gate.set()
+
+    _in_app(api, let_go)
+    wait_until(lambda: _every_end_looked_at(api, [top, *middles], looked_at), bool, timeout=90)
+    for task in (top, *middles):
+        assert _row(api, task) is None, "nothing is left parked or remembered"
 
 
 def test_two_families_with_other_names_run_side_by_side_in_one_application(api: TestClient) -> None:

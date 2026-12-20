@@ -7,7 +7,7 @@ import { FormView } from "../components/form-view.js";
 import "../components/tool-picker.js"; // registers the widget `tool-picker`
 import { request } from "../http.js";
 import { t } from "../i18n.js";
-import { formValues, githubChoices, isDirty, modelAfterProvider, modelChoices, payloadOf, problemLines, providerChoices, refusalFields, toolChoices, withLimits } from "./assistant-model.js";
+import { editedSince, formValues, githubChoices, isDirty, modelAfterProvider, modelChoices, payloadOf, problemLines, providerChoices, refusalFields, toolChoices, withLimits } from "./assistant-model.js";
 
 const URL = "/api/settings/assistant";
 
@@ -26,6 +26,7 @@ export class AssistantPanel {
     this.setting = null;
     this.options = null;
     this.form = null;
+    this.saving = false;
     this.submit.addEventListener("click", () => this.#save());
   }
 
@@ -33,6 +34,7 @@ export class AssistantPanel {
     try {
       const [setting, options, manifest] = await Promise.all([request(URL), request(`${URL}/options`), this.form ? null : request("/api/forms/assistant")]);
       if (manifest) this.manifest = manifest;
+      if (this.#editing()) return; // read unasked (a reconnect, the retry): not drawn under a person who has edited and not saved yet
       this.status.dataset.done = "";
       this.#show(setting, options);
     } catch {
@@ -40,9 +42,14 @@ export class AssistantPanel {
     }
   }
 
+  /** Edits that are not saved, or a save on its way: what arrives unasked does not draw over them. */
+  #editing() {
+    return Boolean(this.setting) && (this.saving || !this.submit.disabled);
+  }
+
   /** Another tab saved it (`settings.changed`): shown unless this form has changes of its own. */
   show(setting) {
-    if (!this.submit.disabled || !this.setting || !isDirty(formValues(setting), this.setting)) return; // not while editing, and not what this tab just saved
+    if (this.#editing() || !this.setting || !isDirty(formValues(setting), this.setting)) return; // not while editing, and not what this tab just saved
     this.status.dataset.done = "";
     this.#show(setting, this.options);
   }
@@ -57,10 +64,11 @@ export class AssistantPanel {
     };
   }
 
-  #show(setting, options) {
+  /** `kept`: what the person edited while a save was on its way stays in the form (it is not saved yet). */
+  #show(setting, options, kept = {}) {
     this.setting = setting;
     this.options = options;
-    const values = formValues(setting);
+    const values = { ...formValues(setting), ...kept };
     const manifest = withLimits(this.manifest, options.limits);
     const config = { manifest, values, overrides: this.#overrides(values), normalize: (now, key) => this.#normalize(now, key), onChange: () => this.#sync() };
     if (this.form) Object.assign(this.form, { manifest, values, overrides: config.overrides, errors: {} });
@@ -97,18 +105,23 @@ export class AssistantPanel {
   async #save() {
     if (this.submit.disabled) return;
     this.submit.disabled = true;
+    this.saving = true;
     this.status.textContent = t("editor.setting_controls.saving");
+    const sent = payloadOf(this.form.values);
     try {
-      const saved = await request(URL, { method: "PUT", body: JSON.stringify(payloadOf(this.form.values)) });
+      const saved = await request(URL, { method: "PUT", body: JSON.stringify(sent) });
       const options = await request(`${URL}/options`); // `current` follows what was saved
       this.status.dataset.done = t("settings.assistant.saved");
-      this.#show(saved, options);
+      const kept = Object.fromEntries(editedSince(sent, this.form.values).map((key) => [key, this.form.values[key]]));
+      this.#show(saved, options, kept);
     } catch (problem) {
       const { fields, general } = refusalFields(problem, this.form.values);
       this.form.setErrors(fields);
       this.#fail(general);
       this.status.textContent = t("agents.editor_page.not_saved");
       this.submit.disabled = false;
+    } finally {
+      this.saving = false;
     }
   }
 }

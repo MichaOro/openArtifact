@@ -3,7 +3,7 @@
   "default": "core",
   "core_block_tests": 500,
   "security": [
-    "tests/test_access.py", "tests/test_security.py", "tests/test_security_events.py",
+    "tests/test_access.py", "tests/test_sign_in_target_contract.py", "tests/test_security.py", "tests/test_security_events.py",
     "tests/test_privacy_headers.py", "tests/test_session_usable.py", "tests/test_event_stream_check.py",
     "tests/test_security_log_limits.py", "tests/test_secret_exposure.py", "tests/test_secret_fields_inventory.py",
     "tests/test_secret_scan.py", "tests/test_secrets.py", "tests/test_external_masking.py",
@@ -239,7 +239,7 @@
         "tests/test_check_arc42.py", "tests/test_check_commit_messages.py", "tests/test_shard_tests.py",
         "tests/test_tier_tests.py", "tests/test_quick_run.py", "tests/test_audit_tier.py",
         "tests/test_workflows_tiers.py", "tests/test_ci_trigger.py", "tests/test_nightly_plan.py",
-        "tests/test_diff_coverage.py", "tests/test_time_limits.py", "tests/test_test_redundancy.py",
+        "tests/test_diff_coverage.py", "tests/test_prune_merged_branches.py", "tests/test_prune_workflow.py", "tests/test_time_limits.py", "tests/test_test_redundancy.py",
         "tests/test_test_blocks.py", "tests/test_stable_test_ids.py"
       ]
     },
@@ -260,7 +260,7 @@
         "tests/e2e/test_card_field_choice.py", "tests/e2e/test_comments.py", "tests/e2e/test_questions.py",
         "tests/e2e/test_approval.py", "tests/e2e/test_ask_the_user_waits.py", "tests/e2e/test_dnd.py", "tests/e2e/test_drag_shape.py",
         "tests/e2e/test_lanes.py", "tests/e2e/test_lane_collapse.py", "tests/e2e/test_lane_fold_opens_no_card.py", "tests/e2e/test_lane_meaning.py",
-        "tests/e2e/test_lane_settings.py", "tests/e2e/test_activity.py", "tests/e2e/test_history.py",
+        "tests/e2e/test_lane_settings.py", "tests/e2e/test_lane_read_order.py", "tests/e2e/test_activity.py", "tests/e2e/test_history.py",
         "tests/e2e/test_changes_tab.py", "tests/e2e/test_artifact_fields.py", "tests/e2e/test_references.py",
         "tests/e2e/test_sync.py", "tests/e2e/test_hidden_tab_stream.py", "tests/e2e/test_api_reset.py", "tests/e2e/test_start_requests.py",
         "tests/e2e/test_waiting_children.py"
@@ -275,7 +275,7 @@
         "tests/e2e/test_node_cards.py", "tests/e2e/test_mock_tab.py", "tests/e2e/test_execute_command.py",
         "tests/e2e/test_for_each_editor.py", "tests/e2e/test_if_conditions_dialog.py", "tests/e2e/test_branching.py", "tests/e2e/test_switch_window.py",
         "tests/e2e/test_context_node.py", "tests/e2e/test_agent_node_mapping.py", "tests/e2e/test_node_window.py",
-        "tests/e2e/test_mapping_create.py", "tests/e2e/test_mapping_edit.py", "tests/e2e/test_mapping_explorer.py", "tests/e2e/test_mapping_remove.py", "tests/e2e/test_mapping_structured.py", "tests/e2e/test_mapping_tab.py", "tests/e2e/test_mapping_line_routes.py", "tests/e2e/test_mapping_card_focus.py", "tests/e2e/test_pipeline_mapping_tab.py", "tests/e2e/test_pipeline_mapping_create.py", "tests/e2e/test_pipeline_mapping_branches.py", "tests/e2e/test_mapping_validity.py"
+        "tests/e2e/test_mapping_create.py", "tests/e2e/test_mapping_edit.py", "tests/e2e/test_mapping_explorer.py", "tests/e2e/test_mapping_remove.py", "tests/e2e/test_mapping_writes_in_flight.py", "tests/e2e/test_mapping_structured.py", "tests/e2e/test_mapping_tab.py", "tests/e2e/test_mapping_line_routes.py", "tests/e2e/test_mapping_card_focus.py", "tests/e2e/test_pipeline_mapping_tab.py", "tests/e2e/test_pipeline_mapping_create.py", "tests/e2e/test_pipeline_mapping_branches.py", "tests/e2e/test_mapping_validity.py"
       ]
     },
     {
@@ -303,14 +303,14 @@
       "reason": "convenience, variants and details of: the browser tests of guards",
       "patterns": [
         "tests/e2e/test_guards.py", "tests/e2e/test_guards_page.py", "tests/e2e/test_guard_inputs.py",
-        "tests/e2e/test_guard_inputs_mapping.py"
+        "tests/e2e/test_guard_inputs_mapping.py", "tests/e2e/test_guard_place_writes_in_flight.py"
       ]
     },
     {
       "name": "e2e-secondary-board-extended", "tier": "extended",
       "reason": "convenience, variants and details of: board functions in the browser (search, archive, pins, grouped views, lane order, lists of references)",
       "patterns": [
-        "tests/e2e/test_board_search.py", "tests/e2e/test_board_resume.py", "tests/e2e/test_board_reference_resume.py", "tests/e2e/test_archive_view.py", "tests/e2e/test_archive_filter.py", "tests/e2e/test_pinned_cards.py",
+        "tests/e2e/test_board_search.py", "tests/e2e/test_board_resume.py", "tests/e2e/test_board_foreign_parts_resume.py", "tests/e2e/test_board_queued_events.py", "tests/e2e/test_board_reference_resume.py", "tests/e2e/test_archive_view.py", "tests/e2e/test_archive_filter.py", "tests/e2e/test_pinned_cards.py",
         "tests/e2e/test_notifications.py", "tests/e2e/test_card_watch.py", "tests/e2e/test_board_card_icon_row.py", "tests/e2e/test_grouped_view.py", "tests/e2e/test_parent_progress_follows_children.py", "tests/e2e/test_grouped_archived.py", "tests/e2e/test_grouped_nested.py",
         "tests/e2e/test_grouped_overlay.py", "tests/e2e/test_lane_collapse_reorder.py",
         "tests/e2e/test_lane_reorder.py", "tests/e2e/test_lane_sorting.py", "tests/e2e/test_markdown.py",
@@ -330,7 +330,7 @@
       "name": "performance-budgets", "tier": "core",
       "reason": "the counted budgets of the performance initiative (ADR-189): SQL statements, module graph and HTML size against their ceilings; in process, a few seconds, and the ratchet only works if every pull request runs them",
       "patterns": [
-        "tests/test_perf_budget_sql.py", "tests/test_perf_budget_pages.py", "tests/test_perf_budget_rules.py", "tests/test_perf_budget_wire.py"
+        "tests/test_module_top_level_await.py", "tests/test_perf_budget_sql.py", "tests/test_perf_budget_pages.py", "tests/test_perf_budget_rules.py", "tests/test_perf_budget_wire.py"
       ]
     },
     {
@@ -371,7 +371,7 @@
       "reason": "create, save and move cards and lanes, rules, comments and questions, the integration API (v1), the board tools and what the server renders at first paint (collapsed lanes, lane headers, the settings tabs)",
       "patterns": [
         "tests/test_tasks.py", "tests/test_task_target.py", "tests/test_lanes.py", "tests/test_archive_filter.py",
-        "tests/test_first_paint_render.py", "tests/e2e/test_first_paint_structure.py",
+        "tests/test_first_paint_render.py", "tests/e2e/test_first_paint_structure.py", "tests/e2e/test_folded_lane_strip.py", "tests/e2e/test_lane_counts_as_drawn.py",
         "tests/test_board_manifest.py", "tests/test_strip_icon.py", "tests/test_board_facts.py", "tests/test_board_lane_filter.py"
       ]
     },
@@ -520,7 +520,7 @@
         "tests/e2e/test_retry_run.py", "tests/e2e/test_run_context.py", "tests/e2e/test_uncontrolled_overlay.py",
         "tests/e2e/test_weighted_quota.py", "tests/e2e/test_quota_settings.py",
         "tests/e2e/test_startup_findings_overlay.py", "tests/e2e/test_system_window.py",
-        "tests/e2e/test_data_storage.py"
+        "tests/e2e/test_data_storage.py", "tests/e2e/test_personal_form_redraw.py", "tests/e2e/test_panels_not_drawn_under_a_person.py"
       ]
     },
     {
@@ -536,7 +536,7 @@
         "tests/e2e/test_management_pager.py", "tests/e2e/test_management_pages.py", "tests/e2e/test_page_tags_ui.py",
         "tests/e2e/test_management_tags_pages.py",
         "tests/e2e/test_personal_settings.py", "tests/e2e/test_shell_slots.py", "tests/e2e/test_editor_slots.py",
-        "tests/e2e/test_i18n.py", "tests/e2e/test_handbook_sync.py", "tests/e2e/test_board_slots.py",
+        "tests/e2e/test_i18n.py", "tests/e2e/test_dictionary_order.py", "tests/e2e/test_handbook_sync.py", "tests/e2e/test_board_slots.py",
         "tests/e2e/test_dialog_slots.py"
       ]
     },

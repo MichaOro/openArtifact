@@ -97,8 +97,9 @@ def contribute(ctx: DistributionContext) -> None:
         CARD_PARTS_SLOT,
         "what a card of the board shows besides its title and body",
         "a part is a module (no template) whose default export (ctx, config) runs once per page and returns a function (task, card) => "
-        "chip | chip[] | null with chip = {text, tone?, title?}, called each time a card is drawn (so it must be cheap: no import, no "
-        "request); a chip is drawn after the card's own chips; ctx is {board, t, request}",
+        "chip | chip[] | null with chip = {text, tone?, title?}, called each time a card is drawn and, when the board reads the list again or applies a frame of "
+        "events, for every card that was drawn before (so it must be cheap: no import, no request); a card is drawn again when its chips differ "
+        "(text, tone, hex or title) from the ones it was drawn with; a chip is drawn after the card's own chips; ctx is {board, t, request}",
         CARD_PARTS,
     )
     _module_slot(
@@ -106,8 +107,9 @@ def contribute(ctx: DistributionContext) -> None:
         CARD_ACTIONS_SLOT,
         "the buttons of a card of the board",
         "a part is a module (no template) whose default export (ctx, config) runs once per page and returns a function (task) => "
-        "{icon, label, run(task)} | null, called each time a card is drawn; the button stands before the card's own bin; ctx is "
-        "{board, t, request}",
+        "{icon, label, run(task)} | null, called each time a card is drawn and, when the board reads the list again or applies a frame of events, for "
+        "every card that was drawn before; a card is drawn again when its icon or label differ from the ones it was drawn with (not the run function); "
+        "the button stands before the card's own bin; ctx is {board, t, request}",
         CARD_ACTIONS,
     )
     _module_slot(

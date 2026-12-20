@@ -53,6 +53,12 @@ export class BoardFeed {
     if (this.#batcher.has(id)) this.#batcher.flushNow();
   }
 
+  /** The task of the newest event waiting for this card (`undefined` when none waits or the card waits to be removed); nothing is applied. */
+  peek(id) {
+    const waiting = this.#batcher.peek(id);
+    return waiting === TOMBSTONE ? undefined : waiting;
+  }
+
   /** The change of the waiting events is applied at once. */
   flushNow() {
     this.#batcher.flushNow();
