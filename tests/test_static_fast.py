@@ -177,9 +177,9 @@ def test_a_dictionary_under_another_build_is_the_current_file_revalidated(
     client: TestClient,
 ) -> None:
     """A page of the build before, still open across a deploy, asks for its dictionary under its own build (ADR-190)."""
-    current = client.get(url_of(client, "/i18n/en.json"), headers={"accept-encoding": "identity"})
+    current = client.get(url_of(client, "/i18n/en.js"), headers={"accept-encoding": "identity"})
     assert current.status_code == 200 and current.headers["cache-control"] == IMMUTABLE
-    old = client.get("/static/v000000000000/i18n/en.json")
+    old = client.get("/static/v000000000000/i18n/en.js")
     assert old.status_code == 200
     assert old.content == current.content
     # the policy of any file under a build that is not the current one, not a second one
@@ -187,7 +187,7 @@ def test_a_dictionary_under_another_build_is_the_current_file_revalidated(
         old.headers["cache-control"]
         == client.get("/static/v000000000000/js/i18n.js").headers["cache-control"]
     )
-    assert client.get("/static/v000000000000/i18n/xx.json").status_code == 404
+    assert client.get("/static/v000000000000/i18n/xx.js").status_code == 404
 
 
 def test_a_range_request_and_a_write_go_to_the_stack(client: TestClient) -> None:
@@ -202,7 +202,7 @@ def test_in_development_the_mount_serves_from_disk(migrated_settings: Settings) 
     with TestClient(_create_app(migrated_settings.model_copy(update={"debug": True}))) as dev:
         # the files are on disk and the mount serves them; the index holds only what exists nowhere else, the generated files (ADR-190)
         first = dev.app.static_first  # type: ignore[attr-defined]
-        assert first is not None and set(first.index.entries) == {"i18n/en.json", "i18n/de.json"}
+        assert first is not None and set(first.index.entries) == {"i18n/en.js", "i18n/de.js"}
         url = url_of(dev, "/js/tasks/main.js")
         assert dev.get(url).headers["cache-control"] == "no-store"
 

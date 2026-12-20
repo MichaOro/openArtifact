@@ -183,10 +183,6 @@ PAGES = {
 #: a string literal. Each entry allows exactly one such call: a second one in the same module is a problem of its own. Every other ``import(...)`` of ``openartifact/static/js`` must name a file with a literal relative specifier.
 LAZY_ALLOWLIST: dict[tuple[str, str | None], str] = {
     (
-        "js/i18n.js",
-        "node:fs",
-    ): "Node only, read by the unit tests of the browser code; a browser never takes the branch",
-    (
         "js/registry.js",
         None,
     ): "the module a page part names (part.module); the parts are listed in the registry itself",

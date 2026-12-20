@@ -7,6 +7,8 @@ Everything takes a ``client`` that has ``get``/``post``/``patch``/``delete`` ret
 from __future__ import annotations
 
 import asyncio
+import json
+import re
 import time
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
@@ -288,3 +290,20 @@ async def db_session_context(settings: Settings) -> AsyncGenerator[AsyncSession,
                 raise
     finally:
         await engine.dispose()
+
+
+def dictionary_messages(script: str) -> dict[str, str]:
+    """The texts a dictionary script (``i18n/<lang>.js``) sets: the single-quoted literal inside ``JSON.parse('...')`` holds the JSON of
+    the dictionary with ``\\``, ``\'`` and ``\\uXXXX`` as its only escapes."""
+    from openartifact.i18n.containers import DICTIONARY_GLOBAL
+
+    prefix, suffix = f"globalThis.{DICTIONARY_GLOBAL}=JSON.parse('", "');\n"
+    assert script.startswith(prefix) and script.endswith(suffix), script[:80]
+    literal = script[len(prefix) : -len(suffix)]
+    text = re.sub(
+        r"\\(u[0-9a-f]{4}|.)",
+        lambda m: chr(int(m[1][1:], 16)) if m[1][0] == "u" and len(m[1]) == 5 else m[1],
+        literal,
+    )
+    texts: dict[str, str] = json.loads(text)
+    return texts
