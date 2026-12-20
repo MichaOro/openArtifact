@@ -137,12 +137,17 @@ function showLanes(lanes) {
   }
 }
 
+let lanesAsked = 0; // how many reads of the lanes were asked
+
 /** Ask for the lanes and show the answer, unless lanes were shown since it was asked: an event of a lane change (it carries every lane) or the answer of the
- * page's own change is newer than a read the server made before that change, and the read must not put the old lanes over it. */
+ * page's own change is newer than a read the server made before that change, and the read must not put the old lanes over it. Nor is it shown if a later
+ * read was asked (a reconnect): that one is newer, and an answer that comes first must not stand in its way. */
 function readLanes() {
-  const asked = lanesShown;
+  const shown = lanesShown;
+  lanesAsked += 1;
+  const asked = lanesAsked;
   return listLanes().then((lanes) => {
-    if (lanesShown === asked) showLanes(lanes);
+    if (lanesShown === shown && lanesAsked === asked) showLanes(lanes);
   });
 }
 

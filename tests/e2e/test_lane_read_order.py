@@ -119,3 +119,55 @@ def test_the_lane_read_shows_a_rename_made_before_the_stream_opened(board: Board
         route.continue_()
 
     expect(board.lane("backlog").locator(".lane__title")).to_have_text(RENAMED)
+
+
+#: Keeps every EventSource of the page, and lets a test set the visibility the way the browser reports it (the grace period runs on the page's fake clock).
+SPY = """
+(() => {
+  const Native = window.EventSource;
+  window.__sources = [];
+  window.EventSource = class extends Native { constructor(...a) { super(...a); window.__sources.push(this); } };
+  let state = 'visible';
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
+  Object.defineProperty(document, 'hidden', { configurable: true, get: () => state === 'hidden' });
+  window.__show = (next) => { state = next; document.dispatchEvent(new Event('visibilitychange')); };
+})();
+"""
+STATES = "window.__sources.map((source) => source.readyState)"
+
+
+def test_an_older_lane_read_that_answers_after_a_newer_one_does_not_undo_it(board: Board) -> None:
+    """The stream closes (hidden tab), a lane is renamed while it is down, and the stream opens again: the page asks again. The first read holds the
+    old lanes, the second the rename. The first answers last-but-one: it must not stand in the way of the second."""
+    lane_id = board.lane_id("backlog")
+    page = board.page
+    held: list[tuple[Route, APIResponse]] = []
+
+    def hold(route: Route) -> None:
+        if route.request.method != "GET" or len(held) >= 2:
+            route.continue_()
+            return
+        held.append((route, route.fetch()))  # the server reads the lanes now
+
+    page.add_init_script(SPY)
+    page.clock.install()
+    page.route("**/api/lanes", hold)
+    page.goto(board.base_url)
+    board.settled()
+    eventually(lambda: len(held), 1, page=page)
+    eventually(lambda: page.evaluate(STATES), [1], page=page)
+
+    page.evaluate("window.__show('hidden')")
+    page.clock.fast_forward(16_000)
+    eventually(lambda: page.evaluate(STATES), [2], page=page)
+    board.api.put(f"/api/lanes/{lane_id}", json={"title": RENAMED}).raise_for_status()
+    page.evaluate("window.__show('visible')")
+    eventually(lambda: len(held), 2, page=page)
+
+    for route, answer in held:  # the older read answers first
+        route.fulfill(response=answer)
+    page.evaluate(
+        "fetch('/api/lanes').then((response) => response.json())"
+    )  # ends after both answers went out
+
+    expect(board.lane("backlog").locator(".lane__title")).to_have_text(RENAMED)
