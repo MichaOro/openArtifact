@@ -160,15 +160,28 @@ root.addEventListener("focusout", (event) => settle(event.relatedTarget)); // a 
 
 banner.onRetry(() => {
   load();
-  limits?.load();
-  assistant?.load();
-  handbook?.load();
+  limits?.reloadIfAsked();
+  assistant?.reloadIfAsked();
+  handbook?.reloadIfAsked();
 });
 load();
 
+/** The first open of the stream: a tab's data is read when it is shown, so a panel is read again only after a reconnect (the stream was open once). */
+let streamOpened = false;
 connectEvents({
   onClosed: () => {},
-  onOpen: () => forms.length && (load(), runtimes?.refresh(), limits?.load(), assistant?.load(), handbook?.load()), // a reconnect: events may have been missed (the first load is already on its way)
+  onOpen: () => {
+    const reconnected = streamOpened;
+    streamOpened = true;
+    if (forms.length) {
+      load();
+      runtimes?.refresh();
+    }
+    if (!reconnected) return;
+    limits?.reloadIfAsked();
+    assistant?.reloadIfAsked();
+    handbook?.reloadIfAsked();
+  }, // a reconnect: events may have been missed
   onEvent: (type, data) => {
     if (type === "settings.changed" && data.personal && !saving) show(data.personal);
     if (type === "settings.changed" && data.run_limits) {

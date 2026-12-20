@@ -98,11 +98,26 @@ export class RunLimitsPanel {
     this.error.hidden = !general;
   }
 
+  /** Reads the data the first time its tab is shown (not when the page opens); later calls do nothing. */
+  ensure() {
+    if (this.asked) return;
+    this.asked = true;
+    return this.load();
+  }
+
+  /** A retry or a reconnect: reads again what a person has opened already, and asks for nothing of a tab never shown. */
+  reloadIfAsked() {
+    if (this.asked && !this.loading) return this.load();
+  }
+
   async load() {
+    this.loading = true;
     try {
       this.#show(await request(URL));
     } catch {
       this.banner.show(t("settings.run_limits_page.run_limits_could_not_be"), { retry: true });
+    } finally {
+      this.loading = false;
     }
   }
 
