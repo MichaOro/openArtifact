@@ -4,6 +4,32 @@
 import { CHUNKS } from "./registry.js";
 import { t } from "../i18n.js";
 
+/** The stylesheet `file` of static/css, once: a chunk's own styles load with it (they are not on the page before). It is found by the URL the
+ * loader itself came from, so it carries the same build. Resolves when the sheet applies; a failure removes the link, so a retry asks again. */
+const sheets = new Map();
+function sheet(file) {
+  let promise = sheets.get(file);
+  if (!promise) {
+    const href = new URL(`../../css/${file}`, import.meta.url).href;
+    promise = new Promise((resolve, reject) => {
+      const link = Object.assign(document.createElement("link"), { rel: "stylesheet", href });
+      link.addEventListener("load", () => resolve(), { once: true });
+      link.addEventListener(
+        "error",
+        () => {
+          link.remove();
+          sheets.delete(file);
+          reject(new Error(`stylesheet failed: ${file}`));
+        },
+        { once: true },
+      );
+      document.head.append(link);
+    });
+    sheets.set(file, promise);
+  }
+  return promise;
+}
+
 /** @type {Map<string, Promise<object>>} */
 const pending = new Map();
 const done = new Set();
@@ -14,7 +40,7 @@ export function load(name) {
   if (!chunk) return Promise.reject(new Error(`unknown chunk: ${name}`));
   let promise = pending.get(name);
   if (!promise) {
-    promise = chunk.load().then(
+    promise = Promise.all([chunk.load(), ...(chunk.css ?? []).map(sheet)]).then(([module]) => module).then(
       (module) => {
         done.add(name);
         return module;

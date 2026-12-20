@@ -7,7 +7,6 @@ import { uploadAll } from "./workbench-draft-model.js";
 import { findFile, uploadBody, uploadUrl, workbenchUrl } from "./workbench-model.js";
 import { followWorkbenchLinks } from "../components/markdown.js";
 import { isWorkbenchRef } from "../components/workbench-link-model.js";
-import { WorkbenchDraftView } from "./workbench-draft-view.js";
 import { Modal } from "../components/modal.js";
 import { ReferencePicker } from "../components/reference-picker.js";
 import { ConfirmDialog } from "../components/confirm-dialog.js";
@@ -25,16 +24,14 @@ import { ArtifactDialog } from "./artifact-dialog.js";
 import { CardDragController } from "./dnd.js";
 import { ProcessingPanel } from "./processing.js";
 import { connectEvents } from "./events.js";
-import { CommentsTab } from "./comments-tab.js";
 import { AnswerWindow } from "./answer-window.js";
 import { ApprovalWindow } from "./approval-window.js";
 import { ReplyWindow } from "./reply-window.js";
 import { isApproval, isReply } from "./question-model.js";
-import { HistoryTab } from "./history-tab.js";
 import { FormDialog } from "../components/form-dialog.js";
 import { LaneControls, listLanes, reorderLanes } from "./lanes.js";
 import { LaneReorder } from "./lane-order.js";
-import { CardRulesDialog } from "./card-rules-dialog.js";
+import { lazyTab, lazyWindow } from "./lazy-parts.js";
 import { listFields, replaceFields } from "../artifact-fields/api.js";
 import { FieldsEditor } from "../artifact-fields/fields-editor.js";
 import { planFieldTypes } from "../artifact-fields/field-types.js";
@@ -42,7 +39,6 @@ import { ActionMenu } from "../components/action-menu.js";
 import { FieldRail } from "./field-rail.js";
 import { ArchiveView } from "./archive-view.js";
 import { ChildrenOverlay } from "./children-overlay.js";
-import { WorkbenchView } from "./workbench-view.js";
 import { BoardSearch } from "./board-search.js";
 import { recoverAtOpen, startBoard } from "./start-model.js";
 import { listStates } from "./state-api.js";
@@ -110,7 +106,9 @@ async function moveTaskTo(task, { status = task.lane_id, beforeId, position } = 
   }
 }
 
-const rulesDialog = new CardRulesDialog(new Modal(document.getElementById("card-rules-modal")), { onSaved: () => board.load() });
+// the settings window is a chunk (loading/registry.js): it loads when it opens (or on intent at the board menu) and is built once, on the markup of this page
+const rulesDialog = lazyWindow("rules", (module) => new module.CardRulesDialog(new Modal(document.getElementById("card-rules-modal")), { onSaved: () => board.load() }), ["sortChanged", "laneHeaderChanged"]);
+rulesDialog.watch(document.querySelector("[data-board-menu]"));
 const laneControls = new LaneControls({
   board,
   addDialog: new FormDialog(new Modal(document.getElementById("add-lane-modal"))),
@@ -170,29 +168,41 @@ function readLanes() {
   );
 }
 
-const history = new HistoryTab({
-  root: document.querySelector("[data-history]"),
-  badge: document.querySelector("[data-history-count]"),
-  confirm: new ConfirmDialog(new Modal(document.getElementById("delete-execution-modal"))),
-  commentOf: (id) => comments.commentOf(id),
-  onJump: (id) => {
-    artifactDialog.openTab("comments"); // the comment shows itself: expands the list over it, scrolls, pulses
-    comments.reveal(id);
-  },
-});
+// the History and Comments tabs are one chunk ("activity"): it loads when the first card is shown (the card window's tabs read their data then)
+const history = lazyTab(
+  "activity",
+  (module) =>
+    new module.HistoryTab({
+      root: document.querySelector("[data-history]"),
+      badge: document.querySelector("[data-history-count]"),
+      confirm: new ConfirmDialog(new Modal(document.getElementById("delete-execution-modal"))),
+      commentOf: (id) => comments.commentOf(id),
+      onJump: (id) => {
+        artifactDialog.openTab("comments"); // the comment shows itself: expands the list over it, scrolls, pulses
+        comments.reveal(id);
+      },
+    }),
+  ["load", "handleEvent", "refresh"],
+);
 
-const comments = new CommentsTab({
-  root: document.querySelector("[data-comments]"),
-  badge: document.querySelector("[data-comments-count]"),
-  confirm: new ConfirmDialog(new Modal(document.getElementById("delete-comment-modal"))),
-  onChange: () => history.refresh(), // the History tab shows the first words of a comment, read live
-  onReply: (question) => {
-    if (!question || !artifactDialog.editing) return;
-    // an open question: the answer window (ADR-103: a text and where the new run starts, for a question written before ADR-150), for a yes/no question the small
-    // window with Reject and Approve (ADR-105), for a free-text question that carries on in its pipeline the small window with the answer (ADR-150)
-    (isApproval(question) ? approvalWindow : isReply(question) ? replyWindow : answerWindow).open(artifactDialog.editing, question);
-  },
-});
+const comments = lazyTab(
+  "activity",
+  (module) =>
+    new module.CommentsTab({
+      root: document.querySelector("[data-comments]"),
+      badge: document.querySelector("[data-comments-count]"),
+      confirm: new ConfirmDialog(new Modal(document.getElementById("delete-comment-modal"))),
+      onChange: () => history.refresh(), // the History tab shows the first words of a comment, read live
+      onReply: (question) => {
+        if (!question || !artifactDialog.editing) return;
+        // an open question: the answer window (ADR-103: a text and where the new run starts, for a question written before ADR-150), for a yes/no question the small
+        // window with Reject and Approve (ADR-105), for a free-text question that carries on in its pipeline the small window with the answer (ADR-150)
+        (isApproval(question) ? approvalWindow : isReply(question) ? replyWindow : answerWindow).open(artifactDialog.editing, question);
+      },
+    }),
+  ["load", "handleEvent", "commentOf", "reveal"],
+  ["scrollToEnd"],
+);
 
 /** The window that answers a question to the user and carries on in another pipeline (ADR-103): the answer shows up as a comment (the event), the new run as an execution. */
 const answerWindow = new AnswerWindow({
@@ -445,16 +455,24 @@ const childrenOverlay = new ChildrenOverlay({
 // text files there and remove the ones they uploaded (card #368, the dialog to rename and the question before a removal are the shared ones).
 /** The question before an uploaded or persisted file is removed; the notice that a linked file is gone uses it too (a notice: only its OK). */
 const workbenchConfirm = new ConfirmDialog(new Modal(document.getElementById("delete-upload-modal")));
-const workbenchView = new WorkbenchView({
-  modal: new Modal(document.getElementById("workbench-modal")),
-  rename: new FormDialog(new Modal(document.getElementById("rename-upload-modal"))),
-  confirm: workbenchConfirm,
-});
-const workbenchDraft = new WorkbenchDraftView({
-  modal: new Modal(document.getElementById("workbench-draft-modal")),
-  loadLimits: () => request("/api/settings/run-limits"),
-  onChange: (files) => artifactDialog.setDraftFiles(files),
-});
+// the Workbench windows are a chunk ("workbench"): it loads when one opens, or on intent at the rail's entry
+const workbenchView = lazyWindow(
+  "workbench",
+  (module) =>
+    new module.WorkbenchView({
+      modal: new Modal(document.getElementById("workbench-modal")),
+      rename: new FormDialog(new Modal(document.getElementById("rename-upload-modal"))),
+      confirm: workbenchConfirm,
+    }),
+  ["handleEvent"],
+);
+const workbenchDraft = lazyWindow("workbench", (module) =>
+  new module.WorkbenchDraftView({
+    modal: new Modal(document.getElementById("workbench-draft-modal")),
+    loadLimits: () => request("/api/settings/run-limits"),
+    onChange: (files) => artifactDialog.setDraftFiles(files),
+  }),
+);
 // Watching the card (ADR-149): the rail's entry and the small window of the types; the server tells what happens to a watched card
 const watchModal = document.getElementById("watch-modal");
 const cardWatch = new CardWatch({
@@ -465,6 +483,7 @@ const cardWatch = new CardWatch({
   fail: (message) => board.showError(message),
   onChange: (id, watching) => board.setWatched(id, watching), // the watch icon of the card on the board follows (ADR-149 addendum 1)
 });
+workbenchView.watch(cardNavRoot.querySelector('[data-card-action="workbench"]'));
 cardNavRoot.querySelector('[data-card-action="workbench"]').addEventListener("click", () => {
   const task = artifactDialog.editing;
   if (task) workbenchView.open(task);
