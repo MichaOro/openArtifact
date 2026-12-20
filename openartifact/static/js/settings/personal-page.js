@@ -52,11 +52,12 @@ function takeStorageStatus(status) {
   }
   settle();
 }
-/** Draws the forms that wait, unless a person is typing in one (`next`: the element that has the focus, or is about to) or a save is waiting. */
+/** Draws the forms that wait, unless a save is waiting or the focus (`next`: it, or where it is going) is in the form: a form drawn while the
+ * focus moves inside it loses the click on a switch and the control a Tab reaches. It is drawn once the focus is outside. */
 function settle(next = document.activeElement) {
-  const typing = (host) => next instanceof HTMLInputElement && host.contains(next);
+  const inside = (host) => next instanceof Element && host.contains(next);
   for (const each of stale) {
-    if (saving || timers.size || typing(each.host)) continue;
+    if (saving || timers.size || inside(each.host)) continue;
     stale.delete(each);
     each.render();
   }

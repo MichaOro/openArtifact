@@ -23,6 +23,8 @@ def _reset(api: httpx.Client) -> None:
         json={
             "storage_keep_executions": None,
             "storage_warn_mib": None,
+            "storage_run_data_mib": None,
+            "storage_step_output_kib": None,
             "quota_weight_opencode": 0.9,
         },
     ).raise_for_status()
@@ -200,3 +202,83 @@ def test_the_storage_form_takes_the_new_most_of_a_limit_when_the_typing_is_over(
     page.locator("h1").first.click()  # the person leaves the field
     expect(other).to_have_value("777")
     eventually(lambda: api.get(PERSONAL).json()["storage_keep_executions"], 125)
+
+
+def _stale_while_typing(page: Page, base_url: str, api: httpx.Client) -> Locator:
+    """The Storage form is stale (the status names another default for a second limit) while the person has typed 12 into the number of
+    `storage_keep_executions` and its pause has not run out; returns that number field."""
+    hold = _Hold(page)
+    page.goto(f"{base_url}/settings/personal#storage")
+    expect(page.locator("[data-storage-facts]")).to_contain_text("Database file")
+    typed = page.locator('input[data-field-key="storage_keep_executions"]')
+    _watch_status(page)
+    hold.arm()
+    api.post("/api/settings/storage/clean").raise_for_status()
+    hold.asked()
+    _type(typed, "12")
+    hold.release(default={"storage_step_output_kib": 777})
+    _status_taken(page)
+    _in_field(typed, "12")
+    # the typing pause is over and the number is saved: the form still waits (the person has not left the number)
+    eventually(lambda: api.get(PERSONAL).json()["storage_keep_executions"], 125, page=page)
+    expect(page.locator("[data-status]")).to_have_text("Saved.")
+    page.wait_for_function(
+        "() => window.__statuses > 1"
+    )  # the status that the save of the number asked for has arrived too
+    expect(typed).to_be_focused()
+    return typed
+
+
+def test_a_click_on_a_switch_of_the_same_form_is_not_lost_when_a_status_waits_to_be_drawn(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    """The mouse goes down on the switch of another field: the focus moves inside the form, and the form must not be drawn under the pointer."""
+    _stale_while_typing(page, base_url, api)
+    switch = page.locator('button[data-field-key="storage_run_data_mib"]')
+    expect(switch).to_have_attribute("aria-checked", "false")
+    seen = page.evaluate("window.__statuses")
+    switch.click()
+    expect(switch).to_have_attribute("aria-checked", "true")
+    page.wait_for_function("(seen) => window.__statuses > seen", arg=seen)
+    eventually(
+        lambda: api.get(PERSONAL).json()["storage_run_data_mib"] is not None, True, page=page
+    )
+    eventually(lambda: api.get(PERSONAL).json()["storage_keep_executions"], 125, page=page)
+
+
+def test_tab_from_the_number_goes_to_the_next_control_of_the_same_form_when_a_status_waits_to_be_drawn(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    """Tab from the typed number: the focus is on the control that follows it, and Space on a switch acts."""
+    typed = _stale_while_typing(page, base_url, api)
+    page.evaluate(
+        "document.querySelectorAll('[data-form=storage] button').forEach((b) => { b.dataset.kept = 'yes'; })"
+    )
+    typed.press("Tab")
+    # the control that follows the number in a form that is not drawn again is its "Reset to default" button
+    expect(page.locator(":focus")).to_have_attribute("data-kept", "yes")
+    expect(page.locator(":focus")).to_have_text("Reset to default")
+    switch = page.locator('button[role="switch"][data-field-key="storage_run_data_mib"]')
+    for _ in range(20):  # on, past the buttons and numbers of the fields in between, to the switch
+        if switch.evaluate("(el) => el === document.activeElement"):
+            break
+        page.keyboard.press("Tab")
+    expect(switch).to_be_focused()
+    expect(switch).to_have_attribute("data-kept", "yes")
+    seen = page.evaluate("window.__statuses")
+    page.keyboard.press("Space")
+    expect(switch).to_have_attribute("aria-checked", "true")
+    page.wait_for_function("(seen) => window.__statuses > seen", arg=seen)
+
+
+def test_a_click_into_another_number_of_the_same_form_keeps_what_is_typed_there_when_a_status_waits(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    _stale_while_typing(page, base_url, api)
+    other = page.locator('input[data-field-key="storage_step_output_kib"]')
+    _type(other, "300")
+    expect(other).to_have_value("300")
+    expect(other).to_be_focused()
+    eventually(lambda: api.get(PERSONAL).json()["storage_step_output_kib"], 300, page=page)
+    page.locator("h1").first.click()  # the person leaves the form: the status that waited is drawn
+    expect(other).to_have_value("300")
