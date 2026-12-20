@@ -26,6 +26,8 @@ def _reset(api: httpx.Client) -> None:
             "storage_run_data_mib": None,
             "storage_step_output_kib": None,
             "quota_weight_opencode": 0.9,
+            "mark_resolved_references": False,
+            "show_stop_switch": False,
         },
     ).raise_for_status()
 
@@ -458,3 +460,105 @@ def test_a_number_that_waits_is_not_drawn_over_when_the_person_has_left_the_fiel
     eventually(lambda: api.get(PERSONAL).json()["storage_keep_executions"], 37, page=page)
     expect(switch).to_have_attribute("aria-checked", "true")  # drawn when nothing waits any more
     expect(field).to_have_value("37")
+
+
+def test_an_event_that_arrives_while_a_save_is_on_its_way_is_not_lost(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    """A switch is saved, the server has it, and before its answer is at the page another client puts a number: the event arrives inside the
+    save. The answer is older than the number, so the page asks the server again once the person has left the form."""
+    _count_events(page)
+    api.put(PERSONAL, json={"storage_keep_executions": 50}).raise_for_status()
+    held: list[tuple[Route, object]] = []
+
+    def hold(route: Route) -> None:
+        if route.request.method == "PUT":
+            held.append(
+                (route, route.fetch())
+            )  # the server has processed it; the page has not its answer
+        else:
+            route.continue_()
+
+    page.route(re.compile(r".*/api/settings/personal$"), hold)
+    page.goto(f"{base_url}/settings/personal#storage")
+    expect(page.locator("[data-storage-facts]")).to_contain_text("Database file")
+    field = page.locator('input[data-field-key="storage_keep_executions"]')
+    expect(field).to_have_value("50")
+    page.locator('button[data-field-key="storage_warn_mib"]').click()
+    eventually(lambda: len(held), 1, page=page)
+    api.put(PERSONAL, json={"storage_keep_executions": 77}).raise_for_status()
+    _event_handled(page, "storage_keep_executions", 77)  # it arrived inside the save
+    route, answer = held[0]
+    route.fulfill(response=answer)  # type: ignore[arg-type]
+    expect(page.locator("[data-status]")).to_have_text("Saved.")
+    page.locator("h1").first.click()  # the person leaves the form
+    expect(field).to_have_value("77")
+    eventually(lambda: api.get(PERSONAL).json()["storage_keep_executions"], 77, page=page)
+
+
+def test_the_answer_of_a_switch_is_not_the_last_word_over_an_event_that_arrived_inside_its_save(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    """The answer of a plain switch is drawn at once (the person asked for it), and it is older than a change another client made while
+    the save was on its way: the page asks the server again, so the other switch ends as the server holds it."""
+    _count_events(page)
+    api.put(
+        PERSONAL, json={"mark_resolved_references": False, "show_stop_switch": False}
+    ).raise_for_status()
+    held: list[tuple[Route, object]] = []
+
+    def hold(route: Route) -> None:
+        if route.request.method == "PUT":
+            held.append((route, route.fetch()))
+        else:
+            route.continue_()
+
+    page.route(re.compile(r".*/api/settings/personal$"), hold)
+    page.goto(f"{base_url}/settings/personal")
+    other = page.locator('button[data-field-key="mark_resolved_references"]')
+    expect(other).to_have_attribute("aria-checked", "false")
+    page.locator('button[data-field-key="show_stop_switch"]').click()
+    eventually(lambda: len(held), 1, page=page)
+    api.put(PERSONAL, json={"mark_resolved_references": True}).raise_for_status()
+    _event_handled(page, "mark_resolved_references", True)  # it arrived inside the save
+    route, answer = held[0]
+    route.fulfill(response=answer)  # type: ignore[arg-type]
+    expect(page.locator("[data-status]")).to_have_text("Saved.")
+    page.locator("h1").first.click()
+    expect(other).to_have_attribute("aria-checked", "true")
+    eventually(lambda: api.get(PERSONAL).json()["show_stop_switch"], True, page=page)
+
+
+def test_the_answer_of_a_save_does_not_flip_back_the_switch_of_a_save_queued_behind_it(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    api.put(
+        PERSONAL, json={"mark_resolved_references": False, "show_stop_switch": False}
+    ).raise_for_status()
+    held: list[Route] = []
+
+    def hold(route: Route) -> None:
+        if route.request.method == "PUT":
+            held.append(route)
+        else:
+            route.continue_()
+
+    page.route(re.compile(r".*/api/settings/personal$"), hold)
+    page.goto(f"{base_url}/settings/personal")
+    first = page.locator('button[data-field-key="mark_resolved_references"]')
+    second = page.locator('button[data-field-key="show_stop_switch"]')
+    expect(second).to_have_attribute("aria-checked", "false")
+    try:
+        first.click()
+        eventually(lambda: len(held), 1, page=page)
+        second.click()  # queued behind the first save
+        held[0].continue_()
+        eventually(
+            lambda: len(held), 2, page=page
+        )  # the first answer is drawn, the second request is on its way
+        expect(second).to_have_attribute("aria-checked", "true")
+    finally:
+        for route in held[1:]:  # a request still held does not keep the page from closing
+            route.continue_()
+    expect(page.locator("[data-status]")).to_have_text("Saved.")
+    eventually(lambda: api.get(PERSONAL).json()["show_stop_switch"], True, page=page)

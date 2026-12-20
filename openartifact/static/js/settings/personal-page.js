@@ -111,11 +111,12 @@ function show(settings, { unasked = false, answer = false } = {}) {
     return;
   }
   saved = { ...settings };
+  const held = reread; // an event came inside a save: this answer may be older
   for (const each of forms) {
     if (mayDrawNow(each, { unasked, queued: answer ? saving - 1 : 0 })) {
       each.values = { ...settings };
       stale.delete(each);
-      staleValues.delete(each);
+      if (!held) staleValues.delete(each);
       each.render();
     } else {
       staleValues.add(each);
@@ -213,7 +214,7 @@ connectEvents({
   onClosed: () => {},
   onOpen: () => forms.length && (load(), runtimes?.refresh(), limits?.load(), assistant?.load(), handbook?.load()), // a reconnect: events may have been missed (the first load is already on its way)
   onEvent: (type, data) => {
-    if (type === "settings.changed" && data.personal && !saving) show(data.personal, { unasked: true });
+    if (type === "settings.changed" && data.personal) show(data.personal, { unasked: true });
     if (type === "settings.changed" && data.run_limits) {
       limits?.show(data.run_limits); // another tab saved them
       if (forms.length && !saving) storage?.refreshIfLoaded(); // the default and the most of a stored output follow the size of a value (card #632)
