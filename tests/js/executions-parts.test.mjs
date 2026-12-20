@@ -139,3 +139,10 @@ test("the slot lists are the built-in parts of the page, once each", () => {
   assert.equal(slots.COLUMNS_SLOT, "openartifact.executions.columns");
   assert.throws(() => slots.assertBuiltins("s", { a: 1 }, ["a", "b"]), /not the built-in parts/);
 });
+
+test("an address with only the names of the built-in filters can be asked for before the parts are loaded", () => {
+  assert.equal(Filters.builtinOnly(""), true);
+  assert.equal(Filters.builtinOnly("?status=done&started_by=user&range=24h&observed=only&page_size=5"), true);
+  assert.equal(Filters.builtinOnly("?status=done&notes=with"), false);
+  assert.equal(Filters.builtinOnly("?utm=1"), false);
+});
