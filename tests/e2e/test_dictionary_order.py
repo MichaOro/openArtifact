@@ -15,6 +15,7 @@ from pathlib import Path
 import httpx
 import pytest
 from playwright.sync_api import ConsoleMessage, Page, Route
+from playwright.sync_api import Error as PlaywrightError
 
 from tests.e2e.helpers import eventually
 
@@ -53,13 +54,21 @@ class Held:
     def _mark(self, route: Route) -> None:
         if route.request.url in self.classic:
             return route.fallback()  # a classic script (the theme, the bindings) is no module: it takes no ``import.meta``
-        response = route.fetch()
-        headers = {
-            k: v
-            for k, v in response.headers.items()
-            if k.lower() not in ("content-length", "content-encoding")
-        }
-        route.fulfill(status=response.status, headers=headers, body=response.body() + MARK.encode())
+        try:
+            response = route.fetch()
+            headers = {
+                k: v
+                for k, v in response.headers.items()
+                if k.lower() not in ("content-length", "content-encoding")
+            }
+            body = response.body() + MARK.encode()
+            route.fulfill(status=response.status, headers=headers, body=body)
+        except PlaywrightError as error:
+            if "disposed" not in str(error) and "closed" not in str(error):
+                raise
+            return (
+                None  # the test is over and the page is gone while a module was still being fetched
+            )
         self.fetched.append(route.request.url)
         return None
 

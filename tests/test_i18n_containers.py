@@ -186,7 +186,9 @@ def test_a_key_german_lacks_is_english_in_its_file(migrated_settings: Settings) 
 
 def test_the_script_is_one_assignment_to_one_property_and_escapes_what_a_script_must() -> None:
     """The texts are a JSON text parsed by the script; backslash, the quote of the literal, the two line separators and ``<`` cannot end it or be misread."""
-    nasty = 'a "quote" it\'s \\ back\\slash \\u003c \\n </script><!-- \u2028 \u2029 \n tab\t ü 😀 {x}'
+    nasty = (
+        'a "quote" it\'s \\ back\\slash \\u003c \\n </script><!-- \u2028 \u2029 \n tab\t ü 😀 {x}'
+    )
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(i18n, "messages", lambda code: {"common.save": nasty})
         script = dictionary_file("en").decode()
