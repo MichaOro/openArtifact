@@ -1,7 +1,11 @@
 /* Settings > Personal (ADR-062): the form is the manifest `ui/forms/personal.yaml`, drawn by components/form-view.js. A switch
  * is saved when it is changed (persist policy of the catalog), one request at a time; a number is saved when the typing has
- * paused (NUMBER_PAUSE_MS), so a value typed digit by digit is sent once, and the form is not drawn again over a field the
- * user is typing in. Another tab's change arrives as `settings.changed` and is shown unless a save of this one is still on its way. */
+ * paused (NUMBER_PAUSE_MS), so a value typed digit by digit is sent once.
+ * A form is never drawn under a person who is in it (personal-model.js `mayDraw`): what arrives unasked (another tab's
+ * `settings.changed`, the event of this page's own save, a re-read after a reconnect, the storage status) is held while a typed number
+ * waits for its pause, while a save is on its way, and while the window has the focus and the focus is in the form; the form is drawn
+ * with what the server holds when none of that is true any more (the focus leaves it, the window loses the focus, the save is over). A form
+ * the person is not in takes it at once. The answer to the person's own action is drawn at once, unless a typed number waits. */
 import { AlertBar } from "../components/alert-bar.js";
 import { FormView } from "../components/form-view.js";
 import { request } from "../http.js";
@@ -11,7 +15,7 @@ import { Tabs } from "../components/tabs.js";
 import { runSlot } from "../registry.js";
 import { panelFactories, TABS_SLOT } from "./personal-panels.js";
 import { BUILTIN_SECTIONS, SECTIONS_SLOT } from "./personal-tabs.js";
-import { clearableKeys, contextChanged, fieldKeys, isSendable } from "./personal-model.js";
+import { clearableKeys, contextChanged, fieldKeys, isSendable, mayDraw } from "./personal-model.js";
 
 const URL = "/api/settings/personal";
 const root = document.querySelector("[data-personal-settings]");
@@ -39,7 +43,12 @@ let saving = 0;
 const timers = new Map();
 /** The keys each form draws, and the forms that wait for a redraw (a new context arrived while a person was in them). */
 const keysOf = new Map();
+/** The forms that wait for a draw with the context they hold (`stale`), and those that wait for a draw with the values the server holds
+ * (`staleValues`, `saved`). `reread`: what is held came unasked, so the server is asked again when it may be drawn (an event can be older
+ * than the answer of a save, and it carries no order). */
 const stale = new Set();
+const staleValues = new Set();
+let reread = false;
 /** What the Storage tab read (the defaults and the most of a limit): a form takes it when it arrives, and a form built later takes it at once.
  * A form is drawn again only when what it draws changed, and not under a person who is typing in it or whose number is waiting to be saved:
  * it has the new context at once (the next drawing uses it) and is drawn when that is over (`settle`). */
@@ -52,15 +61,31 @@ function takeStorageStatus(status) {
   }
   settle();
 }
-/** Draws the forms that wait, unless a save is waiting or the focus (`next`: it, or where it is going) is in the form: a form drawn while the
- * focus moves inside it loses the click on a switch and the control a Tab reaches. It is drawn once the focus is outside. */
+function focusInside(host, next) {
+  return document.hasFocus() && next instanceof Element && host.contains(next);
+}
+
+/** Whether a form may be drawn now (`unasked`: what arrives without the person asking; `queued`: saves that wait behind the answer being
+ * drawn). `next` is the focus, or where it is going: a form drawn while the focus moves inside it loses the click on a switch and the
+ * control a Tab reaches. */
+function mayDrawNow(form, { unasked, queued = 0 }, next = document.activeElement) {
+  return mayDraw({ waiting: timers.size > 0 || queued > 0, saving: saving > 0, unasked, focusInside: focusInside(form.host, next) });
+}
+
+/** Draws the forms that wait once they may be drawn. A form that waits for the server's values is drawn by the answer of a new read when
+ * what it holds came unasked. */
 function settle(next = document.activeElement) {
-  const inside = (host) => next instanceof Element && host.contains(next);
-  for (const each of stale) {
-    if (saving || timers.size || inside(each.host)) continue;
+  const ready = [...new Set([...stale, ...staleValues])].filter((each) => mayDrawNow(each, { unasked: true }, next));
+  const again = reread && ready.some((each) => staleValues.has(each));
+  if (again) reread = false;
+  for (const each of ready) {
+    if (again && staleValues.has(each)) continue; // the answer of the read draws it
+    if (staleValues.has(each)) each.values = { ...saved };
     stale.delete(each);
+    staleValues.delete(each);
     each.render();
   }
+  if (again) load();
 }
 /** The panels of the tabs: the built-in ones are built here, the ones other distributions add by their modules (registry.js). */
 const panels = {};
@@ -75,13 +100,27 @@ function showError(message) {
   errorLine.hidden = !message;
 }
 
-/** The values the forms show: what the server holds. */
-function show(settings) {
+/** The values the forms show: what the server holds. `unasked`: it arrived without the person asking (an event, a read after a
+ * reconnect): while a save is on its way or a number waits, the forms keep what they show and the server is asked again when they may be
+ * drawn. `answer`: it is the answer of the save being sent (`send`): the saves queued behind it are newer. A form that may not be drawn
+ * now is drawn by `settle` with what is in `saved` then. */
+function show(settings, { unasked = false, answer = false } = {}) {
+  if (unasked && (saving || timers.size)) {
+    for (const each of forms) staleValues.add(each);
+    reread = true;
+    return;
+  }
   saved = { ...settings };
-  stale.clear(); // drawn now, with the context the forms hold
   for (const each of forms) {
-    each.values = { ...settings };
-    each.render();
+    if (mayDrawNow(each, { unasked, queued: answer ? saving - 1 : 0 })) {
+      each.values = { ...settings };
+      stale.delete(each);
+      staleValues.delete(each);
+      each.render();
+    } else {
+      staleValues.add(each);
+      if (unasked) reread = true; // the person is in the form: what is held may be older than the server's
+    }
   }
 }
 
@@ -89,6 +128,8 @@ function build(manifest, settings) {
   saved = { ...settings };
   forms = [];
   stale.clear();
+  staleValues.clear();
+  reread = false;
   keysOf.clear();
   clearable = clearableKeys(manifest);
   for (const name of ["general", "storage"]) {
@@ -101,12 +142,12 @@ function build(manifest, settings) {
   }
 }
 
-async function load() {
+async function load({ answer = false } = {}) {
   try {
     // the storage status is not asked here: the General form needs none of it, and the Storage tab reads it when it is shown
     const [settings, manifest] = await Promise.all([request(URL), forms.length ? null : request("/api/forms/personal")]);
     if (!forms.length) build(manifest, settings);
-    else show(settings);
+    else show(settings, { unasked: !answer, answer });
     banner.hide();
   } catch {
     banner.show(t("settings.personal_page.personal_could_not_be"), { retry: true });
@@ -145,19 +186,20 @@ async function send(key, value, typing) {
   try {
     const result = await request(URL, { method: "PUT", body: JSON.stringify({ [key]: value }) });
     if (typing && result[key] === value) saved = { ...result }; // what the user typed is what the server holds: no redraw
-    else show(result);
+    else show(result, { answer: true });
     status.textContent = t("settings.personal_page.saved");
     if (key.startsWith("storage_")) storage?.refreshIfLoaded(); // the warning and the cleaner's interval follow the setting
   } catch (problem) {
     status.textContent = "";
     showError(Object.values(problem.fieldErrors ?? {})[0] ?? problem.detail ?? problem.message);
-    await load(); // the form shows what the server holds again
+    await load({ answer: true }); // the form shows what the server holds again
   } finally {
     saving -= 1;
     settle();
   }
 }
 root.addEventListener("focusout", (event) => settle(event.relatedTarget)); // a person leaves a form: it takes what waited
+window.addEventListener("blur", () => settle()); // a tab in the background is up to date when the person comes back to it
 
 banner.onRetry(() => {
   load();
@@ -171,7 +213,7 @@ connectEvents({
   onClosed: () => {},
   onOpen: () => forms.length && (load(), runtimes?.refresh(), limits?.load(), assistant?.load(), handbook?.load()), // a reconnect: events may have been missed (the first load is already on its way)
   onEvent: (type, data) => {
-    if (type === "settings.changed" && data.personal && !saving) show(data.personal);
+    if (type === "settings.changed" && data.personal && !saving) show(data.personal, { unasked: true });
     if (type === "settings.changed" && data.run_limits) {
       limits?.show(data.run_limits); // another tab saved them
       if (forms.length && !saving) storage?.refreshIfLoaded(); // the default and the most of a stored output follow the size of a value (card #632)

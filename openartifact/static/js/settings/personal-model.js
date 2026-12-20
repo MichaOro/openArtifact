@@ -22,3 +22,13 @@ export function contextChanged(before, after, keys) {
   const part = (context) => JSON.stringify(["defaults", "maxima", "on_values"].map((name) => [...keys].map((key) => context?.[name]?.[key] ?? null)));
   return part(before) !== part(after);
 }
+
+/** Whether a form may be drawn now. It may not while a typed number waits for its pause (its value is so far only in the field) or a
+ * save of this page is queued behind the answer being drawn (`waiting`). What arrives unasked (an event, a re-read after a reconnect, a
+ * storage status) also waits while a save is on its way (its answer is the newer truth) and while the person is in the form
+ * (`focusInside`: the window has the focus and the focus is, or is going, inside the form). The answer to the person's own action is
+ * drawn under them, unless a number waits. */
+export function mayDraw({ waiting, saving, unasked, focusInside }) {
+  if (waiting) return false;
+  return !(unasked && (saving || focusInside));
+}
