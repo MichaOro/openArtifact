@@ -214,6 +214,7 @@ export class Board {
         if (lane.strip.firstChild) lane.strip.replaceChildren(); // an unfolded lane keeps no icons
         continue;
       }
+      if (!this.loaded) continue; // the server's strip stays until the first list is drawn (ADR-190)
       const known = [...lane.list.children].map((card) => ({ card, task: this.tasks.get(card.dataset.taskId) })).filter((entry) => entry.task);
       const items = known.filter(({ card }) => !card.hidden).map(({ task }) => ({ id: task.id, number: task.number, title: task.title }));
       syncCardIcons(lane.strip, items, layoutOf(known.map(({ task }) => task.number))); // the lines follow ALL cards of the lane, a search or the grouped view does not change them
@@ -733,9 +734,9 @@ export class Board {
         [...this.tasks.keys()].filter((id) => !seen.has(id)).forEach((id) => this.remove(id));
         tasks.forEach((task) => this.upsert(task));
       });
+      this.loaded = true; // before the strips follow the cards
       this.#refresh();
       this.onChange?.();
-      this.loaded = true;
       this.#clearError();
     } catch (error) {
       this.showError(error.message || t("tasks.board.artifacts_could_not_be_loaded"), { retry: true });
