@@ -148,3 +148,34 @@ def test_the_sign_in_page_carries_no_shell_state(migrated_settings: Settings) ->
 
 def test_the_pages_stay_no_store(api: TestClient) -> None:
     assert api.get("/").headers["cache-control"] == "no-store"
+
+
+def test_the_block_carries_the_mark_of_the_switch_and_it_changes_with_the_state(
+    api: TestClient,
+) -> None:
+    off = _block(api.get("/").text)
+    assert off is not None
+    _stop(api, True)
+    on = _block(api.get("/").text)
+    assert on is not None
+    assert off["stop_mark"] != on["stop_mark"]
+
+
+async def test_the_stream_opened_with_a_stale_mark_starts_with_the_state_and_with_the_current_one_does_not(
+    api: TestClient,
+) -> None:
+    from types import SimpleNamespace
+
+    from openartifact.api.events import _opening
+
+    app: Any = api.app
+    request = SimpleNamespace(app=app)
+    current = (await app.state.artifacts.stop_switch_state()).mark()
+    assert await _opening(request, current)() is None  # type: ignore[arg-type, misc]
+    assert _opening(request, None) is None  # type: ignore[arg-type]
+    api.put("/api/settings/personal", json={"show_stop_switch": True}).raise_for_status()
+    api.put("/api/settings/stop", json={"active": True}).raise_for_status()
+    frame = await _opening(request, current)()  # type: ignore[arg-type, misc]
+    assert frame is not None and frame.startswith("event: settings.changed\n")
+    sent = json.loads(frame.split("data: ")[1])
+    assert sent == {"stop": api.get("/api/settings/stop").json()}

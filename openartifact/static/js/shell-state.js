@@ -19,6 +19,12 @@ function read() {
   return block;
 }
 
+/** The part `key` without taking it (the event stream reads the mark of the switch before the banner has taken its state). */
+export function peekShellState(key) {
+  const state = read();
+  return state && state[key] !== undefined ? state[key] : null;
+}
+
 /** The part `key` (`stop`, `missed`, `findings`) the first time it is asked for, else `null`. */
 export function takeShellState(key) {
   const state = read();

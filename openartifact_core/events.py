@@ -254,6 +254,7 @@ async def event_stream(
     check: StreamCheck | None = None,
     clock: Callable[[], float] = time.monotonic,
     check_every: float = CHECK_EVERY,
+    opening: Callable[[], Awaitable[str | None]] | None = None,
 ) -> AsyncGenerator[str, None]:
     """Yield SSE frames for one client until the bus closes or the client disconnects.
 
@@ -263,6 +264,10 @@ async def event_stream(
     ``check`` says whether the client may still listen (its session was not revoked or has not expired). It is asked at every
     heartbeat and, so that a busy stream ends too, before an event is yielded when ``check_every`` seconds of ``clock`` have gone
     by since the last answer. A ``False`` or a failing check ends the stream.
+
+    ``opening`` is asked once, after the client is subscribed and before the first event: a frame it returns is sent first. What it
+    reads therefore cannot change unseen between the read and the first event (the page that asked says what it already knows, and
+    gets what differs). A failing ``opening`` is logged and the stream goes on.
     """
     queue = bus.subscribe()
     asked = clock()
@@ -280,6 +285,14 @@ async def event_stream(
 
     try:
         yield "retry: 3000\n\n"
+        if opening is not None:
+            try:
+                first = await opening()
+            except Exception:
+                logger.warning("The opening frame of an event stream failed", exc_info=True)
+                first = None
+            if first:
+                yield first
         while True:
             try:
                 event = await asyncio.wait_for(queue.get(), timeout=heartbeat)

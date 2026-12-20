@@ -2,36 +2,36 @@
  "pages": {
   "/": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "ab1006deadee9b2944ce3bf76a687249b100f8216a6330ec77c299a095b464e3",
+   "sha256": "d2f3aacada9184f1d73d6aae2e28505e9cd4ad6ad99cc9af0e2f923a4c2564a6",
    "status": 200
   },
   "/ [de]": {
-   "sha256": "f6cf5be85ef85b8db95a4b2e705d0d4c90b20a48f36b45c4c1d6ea62e772c31b",
+   "sha256": "1dcb67f4e860bfa8f0cfe62b9add5e8e5eefe386ba877eec04ad958bd1e20fb2",
    "status": 200
   },
   "/actions": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "6a31965cd23b0cd8e6ae00affc5b417ed773e04da5164f9afaf75931fee6d256",
+   "sha256": "ed5ce24b2bcc8c2d3f9b070004d331a1123e1a16a269b5abec4591baec56c534",
    "status": 200
   },
   "/actions/x": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "b7f554a05424d7b0266891a4aadbefef267e627976d297339717920821f1a8f1",
+   "sha256": "1b8900b8204d701d9770de2a7891994b965b6722cad50840d84970485b0fe458",
    "status": 200
   },
   "/agents": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "961f3cde40048a0d8a87dd7cf0962d30410e7f8d629fbe4ee86eddeadaf3344f",
+   "sha256": "557fd3d1770b553da4e8f62a1a3093ed9b03c06086d3fd51e61fdbc90a9f691c",
    "status": 200
   },
   "/agents/x": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "b4d1337ef05454be6e878a6e75d0bc3cda59a62340bc1f3028b44a6ee4589ee1",
+   "sha256": "21ea8253fc3bb5a23fc0f7a7142f22c75ebae4f41a48ba5582800c0758ef3a83",
    "status": 200
   },
   "/artifacts/x/executions/x": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "90a4d33626cf25373133ca83222a43cddee1e6674e6fcb3319c2b63cfd92418d",
+   "sha256": "1aae7238628a2e956a8be4f551b8a68a2efcdfeec8b7321f22455a18a2c20677",
    "status": 200
   },
   "/artifacts/x/workbench/x": {
@@ -41,12 +41,12 @@
   },
   "/executions": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "fb0a693ab291aa0eba0bac9f74c67a8990314566941bdfdb724c117108f00932",
+   "sha256": "36119efe63cd44b333132cf405e98536b9ba336f603d5ac669f13e24b675feb6",
    "status": 200
   },
   "/guards": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "23d335cc2663c6a76fb687355847a4d801e7d7ff22180d086e04c76863be66a3",
+   "sha256": "0ccbc62ed65c2499e9fc6afcf9f50e33816fd515217c5b3adfb0572b99ac2ac1",
    "status": 200
   },
   "/login": {
@@ -56,35 +56,35 @@
   },
   "/pipelines": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "3baf495b6d732975532bd388af29c44f76a68b29f0c3414b3a9ddaf1d2cbe0f1",
+   "sha256": "03cd9b7c0f675b09b14a62ee51de8b169a7c1c0c6ca0288d576174daeedb8742",
    "status": 200
   },
   "/pipelines [de]": {
-   "sha256": "27a717a44199f5c04bcb82055ef9bb04c7664f59a6c6ce1740fc7eca41c7d762",
+   "sha256": "2963f9ef42bb465d22a383f0dc371d9dffc880ed41f0658d904f4256c0cbb9ca",
    "status": 200
   },
   "/pipelines/x": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "21aed9e465043d242f23f12172377c0fd415ea71e8c22105866bb4f8e9749130",
+   "sha256": "62c147e54af91af038730cc046b08f8315b9ec210836a3237ff7ae3d31c421d1",
    "status": 200
   },
   "/settings/credentials": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "327674f174534e3d7d7d279170fdeb7ded5644cac926c995ca5bfbefde44908a",
+   "sha256": "bc7d27205499d1dbf8b70d684ace966755a9e3747a59dc66f53483661471c2d0",
    "status": 200
   },
   "/settings/personal": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "18bc65ca62290fc9012ea509312d3214dff7cabc7f13a0774cc16da44806aed3",
+   "sha256": "c907ed45edf88498b45eb3ed6b573778a769da19cb28eb4dd5a2ae2e94911a23",
    "status": 200
   },
   "/settings/personal [de]": {
-   "sha256": "98d2357595ae2ed9fa41212efae0a5f2f3ddcdab466c19931c00a41afb91ad23",
+   "sha256": "c5cabeeb1ac91292f0d111ec5f52a0ee8854bdce39675c0ab5553d52810352f9",
    "status": 200
   },
   "/settings/providers": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "50883f901b26c10d3ef7701b9582fb99318620d93524093fa455e58954ef00c0",
+   "sha256": "ab3d4a9dfa598d7239ca5d5e958ab036c027a12124a14e9aeb6e12b19cf20b79",
    "status": 200
   }
  },

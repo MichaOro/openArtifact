@@ -24,7 +24,9 @@ logger = logging.getLogger(__name__)
 
 
 async def _stop(request: Request) -> dict[str, Any]:
+    """The switch, and with it (``stop_mark``, one read) the text the event stream compares to tell a page what changed since."""
     state = await get_artifacts(request).stop_switch_state()
+    request.state.stop_mark = state.mark()
     return state.model_dump(mode="json")
 
 
@@ -55,6 +57,8 @@ async def load_shell_state(request: Request) -> None:
             continue
         if found is not None:
             state[key] = found
+            if key == "stop":
+                state["stop_mark"] = request.state.stop_mark
     request.state.shell_state = state
 
 

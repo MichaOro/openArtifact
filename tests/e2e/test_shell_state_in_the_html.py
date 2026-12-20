@@ -200,3 +200,26 @@ def test_the_findings_are_in_the_first_html_the_window_opens_without_asking_and_
     expect(page.locator(".app-shell")).to_be_visible()
     expect(page.locator("#system-modal")).to_be_hidden()
     assert httpx.get(f"{unseen}/api/startup-findings").json() == []
+
+
+def test_a_stop_switched_on_between_the_html_and_the_event_stream_still_shows_and_is_not_read_again(
+    board: Board, api: httpx.Client
+) -> None:
+    page = board.page
+    asked = _asked_for_the_three(page)
+    held: list[Route] = []
+    page.route("**/api/events*", lambda route: held.append(route))
+    api.put("/api/settings/personal", json={"show_stop_switch": True}).raise_for_status()
+    try:
+        board.open()  # the HTML says STOP is off; the stream is held, as on a slow link
+        expect(page.locator(BANNER)).to_be_hidden()
+        page.wait_for_function("() => true")
+        assert held, "the page asked for the stream"
+        api.put(STOP, json={"active": True}).raise_for_status()  # nobody hears it
+        for route in held:
+            route.continue_()
+        expect(page.locator(BANNER)).to_be_visible()  # the stream's first frame says it
+        assert asked == [], "the stream told the page; it did not read the state"
+    finally:
+        api.put(STOP, json={"active": False}).raise_for_status()
+        api.put("/api/settings/personal", json={"show_stop_switch": False}).raise_for_status()

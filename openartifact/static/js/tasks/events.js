@@ -11,6 +11,7 @@
  * callers stay registered, hear onOpen again (so they resync, as after any reconnect) and never onClosed because of the pause. A caller
  * that cannot resync passes keepOpen: while it listens the stream stays open in a hidden tab. */
 
+import { peekShellState } from "../shell-state.js";
 import { createStreamPause } from "./events-pause-model.js";
 
 const EVENT_TYPES = ["task.created", "task.updated", "task.moved", "task.deleted", "board.resync", "board.lanes", "board.states", "board.labels", "board.lane_header", "board.sort", "run.updated", "execution.updated", "execution.deleted", "comment.created", "comment.updated", "comment.deleted", "task.questions", "executions.uncontrolled", "executions.acknowledged", "startup_findings.acknowledged", "startup_findings.changed", "activity.created", "artifact_fields.changed", "agents.changed", "providers.changed", "settings.changed", "graph.changed", "graph.contract_changed", "agent.tool_call", "agent.turn", "board.updated", "cards.rules.changed", "storage.cleaned", "credentials.changed", "definition.changed", "assistant.context_request", "assistant.turn", "notification.sent"];
@@ -20,11 +21,11 @@ let hub = null;
 
 const isHidden = () => globalThis.document?.visibilityState === "hidden";
 
-function openHub(url) {
-  const shared = { source: null, listeners: new Set(), opened: false, failed: false, pause: null, onVisibility: null };
+function openHub(url, query) {
+  const shared = { query, lastStop: null, source: null, listeners: new Set(), opened: false, failed: false, pause: null, onVisibility: null };
 
   function attach() {
-    const source = new EventSource(url);
+    const source = new EventSource(query ? `${url}?${query}` : url);
     shared.source = source;
     source.addEventListener("open", () => {
       shared.opened = true;
@@ -43,6 +44,7 @@ function openHub(url) {
         } catch {
           return; /* ignore a malformed frame; the next resync repairs any drift */
         }
+        if (type === "settings.changed" && data?.stop) shared.lastStop = data.stop; // for a caller that joins after it (lastStreamStop)
         for (const listener of [...shared.listeners]) {
           try {
             listener.onEvent(type, data);
@@ -81,7 +83,10 @@ function openHub(url) {
  */
 export function connectEvents({ onEvent, onOpen, onClosed, keepOpen = false, url = "/api/events" }) {
   if (url !== "/api/events") return connectAlone({ onEvent, onOpen, onClosed, url });
-  hub ??= openHub(url);
+  // the first HTML says how the switch looked when it was written (its mark); whoever opens the stream first tells the server, which
+  // answers with the state first if it has changed since (stop-state.js)
+  const mark = peekShellState("stop_mark");
+  hub ??= openHub(url, mark ? `stop=${encodeURIComponent(mark)}` : "");
   const shared = hub;
   const listener = { onEvent, onOpen, onClosed, keepOpen };
   shared.listeners.add(listener);
@@ -99,6 +104,16 @@ export function connectEvents({ onEvent, onOpen, onClosed, keepOpen = false, url
     } else if (keepOpen) shared.pause.sync(); // the one that held the stream has gone: a hidden tab starts its grace period
   };
 }
+
+/** The query the shared connection was opened with (`""` when the page carried no mark). */
+export const streamQuery = () => hub?.query ?? "";
+
+/** The newest state of the emergency stop the shared connection heard (the server's first frame among them), or `null`: for a caller that
+ * joined after the connection opened and so did not hear it. */
+export const lastStreamStop = () => hub?.lastStop ?? null;
+
+/** Whether the shared connection has already opened (a caller that joins now missed its first frames). */
+export const streamOpened = () => Boolean(hub?.opened);
 
 function connectAlone({ onEvent, onOpen, onClosed, url }) {
   const source = new EventSource(url);

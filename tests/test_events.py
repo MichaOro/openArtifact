@@ -106,3 +106,33 @@ async def test_cancelled_stream_unsubscribes() -> None:
     task.cancel()
     await asyncio.gather(task, return_exceptions=True)
     assert bus.subscriber_count == 0
+
+
+async def test_the_opening_frame_comes_after_the_subscription_and_before_any_event() -> None:
+    bus = EventBus()
+    subscribed: list[int] = []
+
+    async def opening() -> str:
+        subscribed.append(bus.subscriber_count)
+        return "event: settings.changed\ndata: {}\n\n"
+
+    stream = event_stream(bus, opening=opening)
+    assert await anext(stream) == "retry: 3000\n\n"
+    bus.publish("task.created", {"id": "1"})
+    assert await anext(stream) == "event: settings.changed\ndata: {}\n\n"
+    assert "event: task.created" in await anext(stream)
+    assert subscribed == [1], "the client was subscribed when the opening read"
+    await stream.aclose()
+
+
+async def test_a_failing_opening_is_logged_and_the_stream_goes_on() -> None:
+    bus = EventBus()
+
+    async def opening() -> str:
+        raise RuntimeError("no")
+
+    stream = event_stream(bus, opening=opening)
+    assert await anext(stream) == "retry: 3000\n\n"
+    bus.publish("task.created", {"id": "1"})
+    assert "event: task.created" in await anext(stream)
+    await stream.aclose()
