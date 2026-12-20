@@ -31,9 +31,12 @@ def _reset(api: httpx.Client) -> None:
 
 
 @pytest.fixture(autouse=True)
-def _clean(api: httpx.Client) -> Iterator[None]:
+def _clean(api: httpx.Client, page: Page) -> Iterator[None]:
     _reset(api)
     yield
+    page.unroute_all(
+        behavior="wait"
+    )  # no handler of a held route is still running when the page goes
     _reset(api)
 
 
@@ -47,7 +50,11 @@ class _Hold:
         self.armed = False
         self.released = False
         self.default: dict[str, int] | None = None
+        self.inflight: set[object] = set()
         page.route(STORAGE, self._route)
+        page.on("request", lambda r: self.inflight.add(r) if STORAGE.match(r.url) else None)
+        page.on("requestfinished", lambda r: self.inflight.discard(r))
+        page.on("requestfailed", lambda r: self.inflight.discard(r))
 
     def _route(self, route: Route) -> None:
         if route.request.method != "GET" or not self.armed:
@@ -70,6 +77,10 @@ class _Hold:
 
     def asked(self) -> None:
         eventually(lambda: bool(self.held), True, page=self.page)
+
+    def idle(self) -> None:
+        """No status request is left on its way: no held route is answered after the page has gone."""
+        eventually(lambda: len(self.inflight), 0, page=self.page)
 
     def release(self, default: dict[str, int] | None = None) -> None:
         self.released = True
@@ -204,7 +215,7 @@ def test_the_storage_form_takes_the_new_most_of_a_limit_when_the_typing_is_over(
     eventually(lambda: api.get(PERSONAL).json()["storage_keep_executions"], 125)
 
 
-def _stale_while_typing(page: Page, base_url: str, api: httpx.Client) -> Locator:
+def _stale_while_typing(page: Page, base_url: str, api: httpx.Client) -> tuple[Locator, _Hold]:
     """The Storage form is stale (the status names another default for a second limit) while the person has typed 12 into the number of
     `storage_keep_executions` and its pause has not run out; returns that number field."""
     hold = _Hold(page)
@@ -226,20 +237,22 @@ def _stale_while_typing(page: Page, base_url: str, api: httpx.Client) -> Locator
         "() => window.__statuses > 1"
     )  # the status that the save of the number asked for has arrived too
     expect(typed).to_be_focused()
-    return typed
+    return typed, hold
 
 
 def test_a_click_on_a_switch_of_the_same_form_is_not_lost_when_a_status_waits_to_be_drawn(
     page: Page, base_url: str, api: httpx.Client
 ) -> None:
     """The mouse goes down on the switch of another field: the focus moves inside the form, and the form must not be drawn under the pointer."""
-    _stale_while_typing(page, base_url, api)
+    _, hold = _stale_while_typing(page, base_url, api)
     switch = page.locator('button[data-field-key="storage_run_data_mib"]')
     expect(switch).to_have_attribute("aria-checked", "false")
     seen = page.evaluate("window.__statuses")
     switch.click()
     expect(switch).to_have_attribute("aria-checked", "true")
     page.wait_for_function("(seen) => window.__statuses > seen", arg=seen)
+    expect(page.locator("[data-status]")).to_have_text("Saved.")
+    hold.idle()
     eventually(
         lambda: api.get(PERSONAL).json()["storage_run_data_mib"] is not None, True, page=page
     )
@@ -250,7 +263,7 @@ def test_tab_from_the_number_goes_to_the_next_control_of_the_same_form_when_a_st
     page: Page, base_url: str, api: httpx.Client
 ) -> None:
     """Tab from the typed number: the focus is on the control that follows it, and Space on a switch acts."""
-    typed = _stale_while_typing(page, base_url, api)
+    typed, hold = _stale_while_typing(page, base_url, api)
     page.evaluate(
         "document.querySelectorAll('[data-form=storage] button').forEach((b) => { b.dataset.kept = 'yes'; })"
     )
@@ -269,12 +282,14 @@ def test_tab_from_the_number_goes_to_the_next_control_of_the_same_form_when_a_st
     page.keyboard.press("Space")
     expect(switch).to_have_attribute("aria-checked", "true")
     page.wait_for_function("(seen) => window.__statuses > seen", arg=seen)
+    expect(page.locator("[data-status]")).to_have_text("Saved.")
+    hold.idle()
 
 
 def test_a_click_into_another_number_of_the_same_form_keeps_what_is_typed_there_when_a_status_waits(
     page: Page, base_url: str, api: httpx.Client
 ) -> None:
-    _stale_while_typing(page, base_url, api)
+    _, hold = _stale_while_typing(page, base_url, api)
     other = page.locator('input[data-field-key="storage_step_output_kib"]')
     _type(other, "300")
     expect(other).to_have_value("300")
@@ -282,3 +297,4 @@ def test_a_click_into_another_number_of_the_same_form_keeps_what_is_typed_there_
     eventually(lambda: api.get(PERSONAL).json()["storage_step_output_kib"], 300, page=page)
     page.locator("h1").first.click()  # the person leaves the form: the status that waited is drawn
     expect(other).to_have_value("300")
+    hold.idle()
