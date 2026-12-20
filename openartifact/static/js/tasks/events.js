@@ -22,7 +22,7 @@ let hub = null;
 const isHidden = () => globalThis.document?.visibilityState === "hidden";
 
 function openHub(url) {
-  const shared = { source: null, listeners: new Set(), opened: false, failed: false, pause: null, onVisibility: null };
+  const shared = { source: null, listeners: new Set(), opened: false, failed: false, pause: null, onVisibility: null, reopen: null, recovery: null, reopenDelay: null };
 
   function attach() {
     const source = new EventSource(url);
@@ -55,6 +55,7 @@ function openHub(url) {
     }
   }
 
+  shared.reopen = attach;
   shared.pause = createStreamPause({
     hidden: isHidden,
     // a refused connection is not opened again by showing the tab (it would only be refused again); a caller that cannot resync holds the stream
@@ -72,8 +73,33 @@ function openHub(url) {
   return shared;
 }
 
-/** The connection whose closing the session was asked about. */
+/** The connection whose closing the session was asked about (a custom URL: asked once, it is never opened again). */
 let asked = null;
+
+/** The pause before the stream is opened again after it closed for good, and its largest value. It doubles with every attempt that fails
+ * and starts again at the first after the stream has opened. */
+const REOPEN_FIRST_MS = 3000;
+const REOPEN_LIMIT_MS = 60_000;
+
+/** The shared stream closed for good: ask the session; on a 401 the page is wiped and left (checkSession), otherwise the stream is
+ * opened again after a pause. One attempt at a time, whatever the number of callers that heard of it. Another refusal comes back here
+ * through onClosed and asks the session again, so a 401 at any attempt signs the tab out. */
+function recover(shared) {
+  if (shared.recovery) return;
+  const recovery = (shared.recovery = { timer: null });
+  const delay = shared.reopenDelay ?? REOPEN_FIRST_MS;
+  checkSession().then((answer) => {
+    if (answer === "expired" || hub !== shared || shared.recovery !== recovery) return;
+    recovery.timer = setTimeout(() => {
+      shared.recovery = null;
+      if (hub !== shared) return;
+      shared.reopenDelay = Math.min(delay * 2, REOPEN_LIMIT_MS);
+      shared.failed = false;
+      shared.opened = false;
+      shared.reopen();
+    }, delay);
+  });
+}
 
 /** A tab that becomes visible again asks whether its session is still good (a hidden tab can have been revoked meanwhile). Several
  * callers ask once: checkSession keeps one question in flight. Returns the function that stops listening. */
@@ -97,30 +123,46 @@ function watchVisibility() {
  */
 export function connectEvents({ onEvent, onOpen, onClosed: closedBy, keepOpen = false, url = "/api/events" }) {
   // A stream that closed for good may mean the session is gone (the server closes the stream of a revoked or expired one): the session is
-  // asked once per connection however many callers hear of it (ADR-194).
-  const closedOf = (connection) => () => {
-    if (asked !== connection) {
-      asked = connection;
-      checkSession();
-    }
-    closedBy?.();
-  };
-  if (url !== "/api/events") return connectAlone({ onEvent, onOpen, onClosed: closedOf({}), url });
+  // asked once per connection however many callers hear of it (ADR-194). A custom URL is not opened again.
+  if (url !== "/api/events") {
+    const connection = {};
+    return connectAlone({
+      onEvent,
+      onOpen,
+      onClosed: () => {
+        if (asked !== connection) {
+          asked = connection;
+          checkSession();
+        }
+        closedBy?.();
+      },
+      url,
+    });
+  }
   const stopWatching = watchVisibility();
   hub ??= openHub(url);
   const shared = hub;
-  const onClosed = closedOf(shared);
-  const listener = { onEvent, onOpen, onClosed, keepOpen };
+  // The session is good, so a stream that closed for good is opened again (recover); once it has opened, the next pause starts short again.
+  const onClosed = () => {
+    closedBy?.();
+    recover(shared);
+  };
+  const onOpened = () => {
+    shared.reopenDelay = null;
+    onOpen?.();
+  };
+  const listener = { onEvent, onOpen: onOpened, onClosed, keepOpen };
   shared.listeners.add(listener);
   if (keepOpen) shared.pause.sync(); // a paused stream opens again for it
   // a caller that joins late hears what it missed: the connection is open, or it was refused before this caller came
-  if (shared.opened) queueMicrotask(() => shared.listeners.has(listener) && onOpen?.());
+  if (shared.opened) queueMicrotask(() => shared.listeners.has(listener) && onOpened());
   if (shared.failed) queueMicrotask(() => shared.listeners.has(listener) && onClosed?.());
   return () => {
     stopWatching();
     shared.listeners.delete(listener);
     if (!shared.listeners.size) {
       shared.pause.stop();
+      clearTimeout(shared.recovery?.timer);
       globalThis.document?.removeEventListener?.("visibilitychange", shared.onVisibility);
       shared.source.close();
       if (hub === shared) hub = null;

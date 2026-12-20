@@ -25,13 +25,15 @@ let asking = null;
 
 /** Asks the server whether the session is still good (`GET /api/session`: 204, or 401; it never renews the session) and, on a 401, runs
  * wipeAll. Asked when the event stream closes and when the tab becomes visible again. One question at a time. A network error is not an
- * answer: the page stays as it is. This is itself the 401 path, so it uses fetch directly. */
+ * answer: the page stays as it is. This is itself the 401 path, so it uses fetch directly. Resolves to "expired" (401: the page is being
+ * wiped and left), "good" (204) or "unknown" (any other answer, or none). */
 export function checkSession() {
   asking ??= fetch("/api/session", { cache: "no-store", credentials: "same-origin" })
     .then((response) => {
       if (response.status === 401 && window.location.pathname !== "/login") wipeAll("session-check");
+      return response.status === 401 ? "expired" : response.status === 204 ? "good" : "unknown";
     })
-    .catch(() => {})
+    .catch(() => "unknown")
     .finally(() => {
       asking = null;
     });
