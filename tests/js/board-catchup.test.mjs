@@ -1,5 +1,5 @@
-/* The two Board methods that write a card's data from outside the stream (`setWatched`, `setOpenQuestions`) apply an older event still waiting for the
- * frame first (board.js `this.feed.catchUp`), so the frame cannot draw that older event over the change (the waiting chip went missing). */
+/* The two Board methods that write a card's data from outside the stream (`setWatched`, `setOpenQuestions`) write into the card as it will be once the
+ * event still waiting for the frame is applied (board.js `known`), so the frame cannot draw that older event over the change (the waiting chip went missing). */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
@@ -10,14 +10,19 @@ globalThis.window = { addEventListener() {}, matchMedia: () => ({ matches: false
 const { Board } = await import("../../openartifact/static/js/tasks/board.js");
 const { BoardFeed } = await import("../../openartifact/static/js/tasks/board-feed.js");
 
-/** A board without a page: the real methods under test, the real feed, and a frame apply that stores the events as `upsert` does. */
+/** A board without a page: the real methods under test, the real feed, and a frame apply that stores the events as `upsert` does (it keeps a `watched` the event lacks). */
 function fake() {
   const frames = [];
   const board = Object.create(Board.prototype);
   board.tasks = new Map();
   board.cards = new Map();
   board.memo = { forget() {} };
-  board.feed = new BoardFeed((change) => change.upserts.forEach((task) => board.tasks.set(task.id, task)), {
+  const apply = (task) => {
+    const previous = board.tasks.get(task.id);
+    if (task.watched == null && previous) task.watched = previous.watched; // as `Board.upsert`: an event keeps the flag the board knows
+    board.tasks.set(task.id, task);
+  };
+  board.feed = new BoardFeed((change) => change.upserts.forEach(apply), {
     frame: (callback) => frames.push(callback),
     cancelFrame() {},
     hidden: () => false,
@@ -61,4 +66,31 @@ test("known reads a waiting card without applying the frame: the burst stays one
   assert.equal(board.known("a"), undefined, "a card deleted while waiting is gone");
   runFrame();
   assert.equal(board.tasks.has("b"), true);
+});
+
+test("setWatched(false) of a watched card still holds when its waiting task.updated carries no watched flag", () => {
+  const { board, runFrame } = fake();
+  board.tasks.set("a", { id: "a", title: "old", watched: true });
+  board.feed.upsert({ id: "a", title: "x" }); // an event carries no `watched`
+  board.setWatched("a", false);
+  runFrame();
+  assert.equal(board.tasks.get("a").watched, false);
+});
+
+test("setWatched(true) of an unwatched card still holds when its waiting task.updated carries no watched flag", () => {
+  const { board, runFrame } = fake();
+  board.tasks.set("a", { id: "a", title: "old", watched: false });
+  board.feed.upsert({ id: "a", title: "x" });
+  board.setWatched("a", true);
+  runFrame();
+  assert.equal(board.tasks.get("a").watched, true);
+});
+
+test("setOpenQuestions still holds when the waiting task.updated carries no open_questions", () => {
+  const { board, runFrame } = fake();
+  board.tasks.set("a", { id: "a", title: "old", open_questions: 2 });
+  board.feed.upsert({ id: "a", title: "x" });
+  board.setOpenQuestions("a", 0);
+  runFrame();
+  assert.equal(board.tasks.get("a").open_questions, 0);
 });

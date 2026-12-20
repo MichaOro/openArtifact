@@ -467,7 +467,10 @@ export class Board {
   /** Whether the acting person watches a card (ADR-149 addendum 1): the watch icon in the card's corner appears or goes at once. */
   setWatched(id, watched) {
     const task = this.known(id);
-    if (!task || Boolean(task.watched) === Boolean(watched)) return;
+    if (!task) return;
+    // An event carries no `watched` (only the list says it): a waiting task has none and the frame keeps the board's, so the board's flag is the current one.
+    const current = task.watched ?? this.tasks.get(id)?.watched;
+    if (Boolean(current) === Boolean(watched)) return;
     task.watched = Boolean(watched);
     this.memo.forget(id); // the card changed in place: what it was drawn with is no longer what it shows
     const card = this.cards.get(id);
