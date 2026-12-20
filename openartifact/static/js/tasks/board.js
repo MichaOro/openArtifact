@@ -1241,6 +1241,7 @@ export class Board {
 
   #updateCounts() {
     this.#renderStrips();
+    if (!this.loaded) return; // the counts the server drew stay until the first list is drawn (ADR-190)
     const inAccordions = (status) => (this.grouping ? laneGrouped([...this.tasks.values()], this.grouping.hidden, status) : 0);
     this.lanes.forEach((lane, status) => {
       const { section, list, count } = lane;
