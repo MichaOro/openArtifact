@@ -2,6 +2,7 @@
        classic script with defer, ahead of the module scripts at the end of the body: deferred classic scripts and module scripts run in
        document order after parsing, so the texts are there before any module runs and no module has to wait for them (a module that waits
        at its top level is run out of order by Safari up to 26, WebKit bug 242740). static/js/i18n.js reads what the script set.
+       fetchpriority="high": Chromium fetches a deferred classic script at Low otherwise, behind the styles and the modules that wait for it.
        The block is data, not a script, so the strict CSP leaves it alone: the language, the languages that exist, the URL of the script. #}
     <script type="application/json" id="i18n">{{ i18n_json() }}</script>
-    <script defer src="{{ dictionary_url() }}"></script>
+    <script defer fetchpriority="high" src="{{ dictionary_url() }}"></script>
