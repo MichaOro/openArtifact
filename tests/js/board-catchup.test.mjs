@@ -49,3 +49,16 @@ test("known gives a card whose task.created still waits for the frame, and nothi
   assert.equal(board.known("a").parent_id, "p");
   assert.equal(board.known("never"), undefined);
 });
+
+test("known reads a waiting card without applying the frame: the burst stays one draw", () => {
+  const { board, runFrame } = fake();
+  board.feed.upsert({ id: "a", parent_id: "p" });
+  board.feed.upsert({ id: "b", parent_id: "q" });
+  assert.equal(board.known("a").parent_id, "p");
+  assert.equal(board.tasks.has("a"), false, "nothing was applied by the read");
+  assert.equal(board.feed.pending(), 2);
+  board.feed.remove("a");
+  assert.equal(board.known("a"), undefined, "a card deleted while waiting is gone");
+  runFrame();
+  assert.equal(board.tasks.has("b"), true);
+});

@@ -95,3 +95,16 @@ def test_a_card_created_and_deleted_in_one_frame_costs_no_read_of_the_list(board
 
     expect(board.card("Gone at once")).to_have_count(0)
     assert [path for path in seen if path == "tasks"] == []
+
+
+def test_two_events_of_one_card_in_one_frame_are_drawn_together_in_the_frame(board: Board) -> None:
+    card = create(board, "Orig")
+    open_held(board)
+    for title in ("Title 1", "Title 2"):
+        board.api.patch(f"/api/tasks/{card['id']}", json={"title": title}).raise_for_status()
+    heard(
+        board, "task.updated", 2
+    )  # both wait for the held frame: the handler read the card for each
+    expect(board.card("Orig")).to_have_count(1)  # neither was drawn early
+    board.page.evaluate("window.__release()")
+    expect(board.card("Title 2")).to_have_count(1)

@@ -457,10 +457,10 @@ export class Board {
     return icons;
   }
 
-  /** A card as the board knows it with the events that came before applied: the one place that reads a card for a live event, so no event of the
-   * card is waiting for its frame while it is read (an unknown card is `undefined`). */
+  /** A card as the board will know it once the events that came before are applied: the one place that reads a card for a live event. An event of
+   * the card that waits for its frame is read from the queue and NOT applied (a burst stays one draw per frame); an unknown card is `undefined`. */
   known(id) {
-    this.feed.catchUp(id);
+    if (this.feed.has(id)) return this.feed.peek(id);
     return this.tasks.get(id);
   }
 
