@@ -165,6 +165,46 @@ def test_a_sign_out_leaves_only_preferences_and_back_shows_only_the_sign_in(
     assert _stored(page)["session"] == {}
 
 
+OWN_UNKNOWN = {"oa-old-thing": "1", "oa.old.thing": "2", "openartifact-old-thing": "3"}
+FOREIGN = {"other-app-token": "x", "oauth": "y", "theme": "z"}
+
+
+def test_a_sign_out_removes_every_own_key_that_is_not_a_preference_and_no_other_application_key(
+    page: Page, secured_url: str, secured_api: httpx.Client
+) -> None:
+    """The name space rule (ADR-194 5.4): keys an older version wrote are not in the registry, yet they go; names outside the name
+    space (another application on the same origin) stay."""
+    _sign_in(page, secured_url)
+    _seed(page)
+    page.evaluate(
+        "([own, foreign]) => { for (const area of [localStorage, sessionStorage]) for (const [k, v] of Object.entries({...own, ...foreign})) area.setItem(k, v); }",
+        [OWN_UNKNOWN, FOREIGN],
+    )
+    page.click('button[aria-label="Sign out"]')
+    expect(page).to_have_url(f"{secured_url}/login")
+    stored = _stored(page)
+    assert stored["session"] == FOREIGN
+    assert stored["local"] == {"openartifact-theme": "dark", **FOREIGN}
+
+
+def test_the_load_of_a_page_removes_own_keys_nobody_knows_but_keeps_what_the_tab_made(
+    page: Page, secured_url: str, secured_api: httpx.Client
+) -> None:
+    _sign_in(page, secured_url)
+    _seed(page)
+    page.evaluate(
+        "([own, foreign]) => { for (const area of [localStorage, sessionStorage]) for (const [k, v] of Object.entries({...own, ...foreign})) area.setItem(k, v); }",
+        [OWN_UNKNOWN, FOREIGN],
+    )
+    page.reload()
+    page.wait_for_load_state("networkidle")
+    stored = _stored(page)
+    assert set(SESSION_KEYS) <= set(stored["session"])  # a reload keeps what this tab made
+    assert not set(OWN_UNKNOWN) & set(stored["session"]) and not set(OWN_UNKNOWN) & set(stored["local"])
+    assert FOREIGN.items() <= stored["session"].items() and FOREIGN.items() <= stored["local"].items()
+    assert stored["local"]["openartifact-theme"] == "dark"
+
+
 def test_the_login_page_removes_what_an_earlier_person_left(
     page: Page, secured_url: str, secured_api: httpx.Client
 ) -> None:
@@ -308,6 +348,26 @@ def test_a_restored_page_that_gets_no_answer_stays_hidden(
     assert page.evaluate(RESTORE) is True
     page.wait_for_load_state("networkidle")
     assert page.evaluate("document.documentElement.hidden") is True or page.url != f"{secured_url}/"
+
+
+def test_a_restored_page_whose_check_never_answers_asks_again_and_then_loads_again(
+    page: Page, secured_url: str, secured_api: httpx.Client
+) -> None:
+    """A question that is never answered is a network error after the time limit: a second try, then a reload."""
+    _sign_in(page, secured_url)
+    asked: list[str] = []
+    page.route("**/api/session", lambda route: asked.append(route.request.url))  # never answered
+    page.evaluate("window.__marker = 1")
+    page.clock.install()
+    assert page.evaluate(RESTORE) is True
+    page.wait_for_function("() => document.documentElement.hidden === true")
+    page.clock.run_for(5000)  # the limit of the first question
+    while len(asked) < 2:  # the second try is on its way
+        page.wait_for_timeout(0)
+    assert page.evaluate("window.__marker") == 1  # not loaded again yet
+    page.clock.run_for(5000)  # the limit of the second question
+    page.wait_for_function("() => window.__marker === undefined")  # the page was loaded again
+    assert len(asked) == 2
 
 
 # ── a late write after the wipe (T13, tombstone) ────────────────────────────────────────────────────────────────────────────────────────────

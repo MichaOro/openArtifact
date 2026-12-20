@@ -81,26 +81,40 @@
       removeItem: function (key) { if (kindOf(key) === kind) remove(key); }
     };
   }
-  /* Removes every session-class name found in `area`. Run on sessionStorage and on localStorage: the clipboard, the board groups, the last
-     pipeline and the dry-run card lived in localStorage before ADR-194, so an upgraded browser still holds old copies there that no
-     read of the registry would ever reach. The registry is the only list (a name of the class `session` is never kept in localStorage). */
-  function dropSession(area) {
+  /* The name space of the application: every name it ever used for a key starts with one of these. */
+  var OWN_PREFIXES = ["oa-", "oa.", "openartifact-"];
+  function isOwnName(name) {
+    if (typeof name !== "string") return false;
+    for (var i = 0; i < OWN_PREFIXES.length; i++) if (name.indexOf(OWN_PREFIXES[i]) === 0) return true;
+    return false;
+  }
+  /* Removes from `area` every name of the application's own name space that the registry does not name as a preference: the session
+     class (the clipboard, the board groups, the last pipeline and the dry-run card lived in localStorage before ADR-194) and every name
+     no entry knows (a key an older version wrote). A name outside the name space belongs to another application on the same origin and
+     stays. With `keepSession` a registered session key stays too (the cleanup at load: this tab's own session data must survive a reload). */
+  function dropOwn(area, keepSession) {
     if (!area) return;
     try {
       var names = [];
       for (var i = 0; i < area.length; i++) names.push(area.key(i));
-      names.forEach(function (name) { if (kindOf(name) === "session") area.removeItem(name); });
+      names.forEach(function (name) {
+        if (!isOwnName(name)) return;
+        var kind = kindOf(name);
+        if (kind === "pref" || (keepSession && kind === "session")) return;
+        area.removeItem(name);
+      });
     } catch { /* storage unavailable: nothing to remove */ }
   }
-  /* Removes every session key (by the registry, never "everything but"; ADR-194 5.4: a key that no entry names is not touched, a test
-     catches it in a source instead) from both storages, and sets the tombstone. Preferences stay. */
+  /* Removes every key of the application's name space that is not a preference from both storages (ADR-194 5.4: the registry names what
+     survives, the name space bounds what is removed, a name outside it is never touched), and sets the tombstone. */
   function wipe() {
     dead = true;
-    dropSession(areaOf("session"));
-    dropSession(areaOf("pref"));
+    dropOwn(areaOf("session"), false);
+    dropOwn(areaOf("pref"), false);
   }
-  // The first load after the upgrade: the old copies in localStorage go, whether or not this page ever wipes.
-  dropSession(areaOf("pref"));
+  // The first load after an upgrade: old copies and keys an older version wrote go, whether or not this page ever wipes.
+  dropOwn(areaOf("pref"), false);
+  dropOwn(areaOf("session"), true);
 
   var Theme = {
     stored: function () {
@@ -191,17 +205,22 @@
   });
   /* A page restored from the back/forward cache shows what it showed at the time, whoever is signed in now: it is hidden at once
      (synchronously, before anything is painted) and shown again only when the server says the session is still good. 401: wiped and sent to
-     the sign-in. Any other answer, or no answer: it stays hidden, asks once more, then loads again (which asks the server for the page). */
+     the sign-in. Any other answer, no answer, or an answer that takes longer than ASK_LIMIT_MS: it stays hidden, asks once more, then
+     loads again (which asks the server for the page). */
+  var ASK_LIMIT_MS = 5000;
   window.addEventListener("pageshow", function (event) {
     if (!event.persisted || onLogin) return;
     root.hidden = true;
     var ask = function (again) {
       var retry = function () { if (again) ask(false); else window.location.reload(); };
-      window.fetch("/api/session", { cache: "no-store", credentials: "same-origin" }).then(function (response) {
+      var control = typeof window.AbortController === "function" ? new window.AbortController() : null;
+      var timer = window.setTimeout(function () { if (control) control.abort(); else retry(); }, ASK_LIMIT_MS);
+      window.fetch("/api/session", { cache: "no-store", credentials: "same-origin", signal: control ? control.signal : undefined }).then(function (response) {
+        window.clearTimeout(timer);
         if (response.status === 204) root.hidden = false;
         else if (response.status === 401) { wipe(); window.location.replace(signInUrl()); }
         else retry();
-      }, retry);
+      }, function () { window.clearTimeout(timer); retry(); });
     };
     ask(true);
   });
