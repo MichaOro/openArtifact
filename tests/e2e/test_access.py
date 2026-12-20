@@ -51,6 +51,19 @@ def test_a_page_leads_to_the_sign_in_and_back_to_where_the_user_wanted_to_go(
     expect(page.locator("main").first).to_be_visible()
 
 
+def test_a_link_to_a_card_opens_the_card_after_the_sign_in(
+    page: Page, secured_url: str, secured_api: httpx.Client
+) -> None:
+    task = secured_api.post("/api/tasks", json={"title": "Linked"}).json()
+    page.goto(f"{secured_url}/?artifact={task['number']}&tab=history&q=secret")
+    expect(page).to_have_url(
+        re.compile(rf"/login\?next=%2F%3Fartifact%3D{task['number']}%26tab%3Dhistory$")
+    )
+    _sign_in(page, SECURED_TOKEN)
+    expect(page).to_have_url(f"{secured_url}/?artifact={task['number']}&tab=history")
+    expect(page.locator("#create-task-modal")).to_contain_text("Linked")
+
+
 def test_the_board_loads_and_stays_live_with_the_session_cookie(
     page: Page, secured_url: str, secured_api: httpx.Client
 ) -> None:

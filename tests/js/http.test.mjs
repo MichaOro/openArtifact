@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 
-const { ApiError, request } = await import("../../openartifact/static/js/http.js");
+const { ApiError, request, signInTarget } = await import("../../openartifact/static/js/http.js");
 
 const realFetch = globalThis.fetch;
 let assigned;
@@ -106,3 +106,22 @@ test("401 sends the browser to the login page once, remembering the path it was 
   assert.equal(assigned.length, 1, "a second 401 does not navigate again");
 });
 
+
+test("a 401 on a link to a card goes to the login page with the place of the link and nothing typed", async () => {
+  globalThis.window.location.pathname = "/";
+  globalThis.window.location.search = "?artifact=12&tab=history&q=secret+text";
+  const fresh = await import("../../openartifact/static/js/http.js?a-link-to-a-card"); // the module remembers once it has navigated
+  answer(401, {});
+  await assert.rejects(fresh.request("/x"), (e) => e.status === 401);
+  assert.deepEqual(assigned, ["/login?next=%2F%3Fartifact%3D12%26tab%3Dhistory"]);
+});
+
+test("signInTarget keeps only the listed parameters whose value matches", () => {
+  const file = "0c1f8a52-6a3b-4f0e-9d2a-3b4c5d6e7f80";
+  assert.equal(signInTarget("/", `?workbench=${file}&tab=history&artifact=12&q=x`), `/?artifact=12&tab=history&workbench=${file}`);
+  assert.equal(signInTarget("/pipelines", "?x=1"), "/pipelines");
+  assert.equal(signInTarget("/", "?artifact=12%26next%3Dhttps://evil.example"), "/");
+  assert.equal(signInTarget("/", "?artifact=<script>&tab=History&workbench=a%23b"), "/");
+  assert.equal(signInTarget("/", "?artifact=12&artifact=13"), "/?artifact=12");
+  assert.equal(signInTarget("/", "?artifact=a&artifact=13"), "/");
+});
