@@ -24,6 +24,11 @@ export function saveBody(values, saved) {
   return body;
 }
 
+/** The fields whose number is not the one that was sent: the person typed on while the save was on its way. */
+export function editedSince(sent, now) {
+  return FIELDS.filter((name) => now[name] !== sent[name]);
+}
+
 /**
  * Where a refused Save is said: at the size field it is about, or (`field: null`) in the form's own line.
  * The server answers a broken rule of the sizes with one sentence that names the fields (`context_default_kib 1000 needs value_max_kib ≥ 1000 …`):
