@@ -14,7 +14,8 @@ let sources;
 
 class FakeSource {
   static CLOSED = 2;
-  constructor() {
+  constructor(url) {
+    this.url = url;
     this.readyState = 1;
     this.listeners = {};
     sources.push(this);
@@ -72,10 +73,15 @@ test("a page without a block, or with a broken one, hands out nothing", () => {
 });
 
 test("STOP is known at once and the first opening of the stream does not read it again, a reconnect does", async () => {
-  page({ stop: STOP });
+  page({ stop: STOP, stop_mark: "1.1.2026-12-19T10:00:00+00:00" });
   followStop();
   assert.equal(currentStop().active, true);
+  // the stream carries the mark the page was written with, so the server can tell what changed since
+  assert.equal(sources[0].url, "/api/events?stop=1.1.2026-12-19T10%3A00%3A00%2B00%3A00");
   sources[0].open();
+  // what the server sent first because the state had changed between the HTML and the stream is applied, not read
+  sources[0].listeners["settings.changed"]({ data: JSON.stringify({ stop: { ...STOP, active: false } }) });
+  assert.equal(currentStop().active, false);
   assert.deepEqual(calls, []);
   sources[0].open(); // a reconnect: an event may have been missed
   await new Promise((resolve) => setImmediate(resolve));

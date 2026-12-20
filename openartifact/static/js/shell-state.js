@@ -7,7 +7,7 @@ let block;
 function read() {
   if (block !== undefined) return block;
   block = null;
-  const node = typeof document === "undefined" ? null : document.getElementById("shell-state");
+  const node = typeof document === "undefined" || typeof document.getElementById !== "function" ? null : document.getElementById("shell-state");
   if (!node) return block;
   try {
     const parsed = JSON.parse(node.textContent);

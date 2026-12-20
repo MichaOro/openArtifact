@@ -63,7 +63,7 @@ export function followStop() {
   // the stream may have opened before this joined (another caller opened it): what it heard of the switch is the newer state, the server's first
   // frame among it, and the stream's opening (the one that onOpen would report) is then covered all the same
   const heard = lastStreamStop();
-  if (heard) apply(heard);
+  if (query && heard) apply(heard);
   covered = Boolean(query) && streamQuery() === query;
 }
 
