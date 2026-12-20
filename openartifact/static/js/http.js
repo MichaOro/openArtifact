@@ -1,6 +1,7 @@
 /* Shared JSON client for the REST API. */
 
 import { t } from "./i18n.js";
+import { wipeAll } from "./wipe.js";
 export class ApiError extends Error {
   /**
    * @param {string} message user-presentable message
@@ -43,13 +44,13 @@ export function signInTarget(pathname, search) {
   return query ? `${pathname}?${query}` : pathname;
 }
 
-/** The sign-in has expired (or was ended in another tab): go and sign in again, then come back here. The path travels and, of the query,
- * only what names a place (`signInTarget`): the rest can hold what the page was asked for (a filter, a search) and must not reach the
- * sign-in address or the history (ADR-194). */
+/** The sign-in has expired (or was ended in another tab): wipe what this tab keeps of the person, go and sign in again, then come back
+ * here. The path travels and, of the query, only what names a place (`signInTarget`): the rest can hold what the page was asked for (a
+ * filter, a search) and must not reach the sign-in address or the history (ADR-194). */
 function signIn() {
   if (!signingIn && window.location.pathname !== "/login") {
     signingIn = true;
-    window.location.assign(`/login?next=${encodeURIComponent(signInTarget(window.location.pathname, window.location.search))}`);
+    wipeAll("401", `/login?next=${encodeURIComponent(signInTarget(window.location.pathname, window.location.search))}`);
   }
   return new ApiError(t("http.your_sign_has_expired_please"), 401);
 }
@@ -140,6 +141,14 @@ export async function requestList(url, options = {}) {
     total = Number.parseInt(response.headers.get("X-Total-Count") ?? "", 10);
   });
   return { items, total: Number.isFinite(total) ? total : (items?.length ?? 0) };
+}
+
+/** `fetch` for a call that wants the response itself (a download, a post whose answer is not read): a 401 takes the same way out as the
+ * calls of `request` (wipe, sign-in) and is thrown as an ApiError. Every other answer, an error status too, is returned as it is. */
+export async function fetchChecked(url, options = {}) {
+  const response = await fetch(url, options);
+  if (response.status === 401) throw signIn();
+  return response;
 }
 
 async function send(url, options, onResponse = null) {

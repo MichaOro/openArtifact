@@ -442,12 +442,18 @@ const parts = await loadParts({ t, request, reload: () => handlers.reload(), onD
 const page = new ExecutionsPage(parts, handlers);
 page.start(early).then(() => {
   let connected = false;
+  let stopped = false; // the notice of a stream that is down shows only while it is down
   connectEvents({
     onEvent: (type, data) => page.handleEvent(type, data),
     onOpen: () => {
+      if (stopped) page.alert.hide();
+      stopped = false;
       if (connected) page.resync();
       connected = true;
     },
-    onClosed: () => page.alert.show(t("execution.flow_page.live_updates_stopped_reload_page")),
+    onClosed: () => {
+      stopped = true;
+      page.alert.show(t("execution.flow_page.live_updates_stopped_reload_page"));
+    },
   });
 });

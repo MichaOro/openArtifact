@@ -13,6 +13,7 @@
 
 import { peekShellState } from "../shell-state.js";
 import { createStreamPause } from "./events-pause-model.js";
+import { checkSession } from "../wipe.js";
 
 const EVENT_TYPES = ["task.created", "task.updated", "task.moved", "task.deleted", "board.resync", "board.lanes", "board.states", "board.labels", "board.lane_header", "board.sort", "run.updated", "execution.updated", "execution.deleted", "comment.created", "comment.updated", "comment.deleted", "task.questions", "executions.uncontrolled", "executions.acknowledged", "startup_findings.acknowledged", "startup_findings.changed", "activity.created", "artifact_fields.changed", "agents.changed", "providers.changed", "settings.changed", "graph.changed", "graph.contract_changed", "agent.tool_call", "agent.turn", "board.updated", "cards.rules.changed", "storage.cleaned", "credentials.changed", "definition.changed", "assistant.context_request", "assistant.turn", "notification.sent"];
 
@@ -22,7 +23,7 @@ let hub = null;
 const isHidden = () => globalThis.document?.visibilityState === "hidden";
 
 function openHub(url, query) {
-  const shared = { query, lastStop: null, source: null, listeners: new Set(), opened: false, failed: false, pause: null, onVisibility: null };
+  const shared = { query, lastStop: null, source: null, listeners: new Set(), opened: false, failed: false, pause: null, onVisibility: null, reopen: null, recovery: null, reopenDelay: null };
 
   function attach() {
     const source = new EventSource(query ? `${url}?${query}` : url);
@@ -56,6 +57,7 @@ function openHub(url, query) {
     }
   }
 
+  shared.reopen = attach;
   shared.pause = createStreamPause({
     hidden: isHidden,
     // a refused connection is not opened again by showing the tab (it would only be refused again); a caller that cannot resync holds the stream
@@ -73,6 +75,46 @@ function openHub(url, query) {
   return shared;
 }
 
+/** The connection whose closing the session was asked about (a custom URL: asked once, it is never opened again). */
+let asked = null;
+
+/** The pause before the stream is opened again after it closed for good, and its largest value. It doubles with every attempt that fails
+ * and starts again at the first after the stream has opened. */
+const REOPEN_FIRST_MS = 3000;
+const REOPEN_LIMIT_MS = 60_000;
+
+/** The shared stream closed for good: ask the session; on a 401 the page is wiped and left (checkSession), otherwise the stream is
+ * opened again after a pause. One attempt at a time, whatever the number of callers that heard of it. Another refusal comes back here
+ * through onClosed and asks the session again, so a 401 at any attempt signs the tab out. */
+function recover(shared) {
+  if (shared.recovery) return;
+  const recovery = (shared.recovery = { timer: null });
+  const delay = shared.reopenDelay ?? REOPEN_FIRST_MS;
+  checkSession().then((answer) => {
+    if (answer === "expired" || hub !== shared || shared.recovery !== recovery) return;
+    recovery.timer = setTimeout(() => {
+      shared.recovery = null;
+      if (hub !== shared) return;
+      shared.reopenDelay = Math.min(delay * 2, REOPEN_LIMIT_MS);
+      shared.failed = false;
+      shared.opened = false;
+      shared.reopen();
+    }, delay);
+  });
+}
+
+/** A tab that becomes visible again asks whether its session is still good (a hidden tab can have been revoked meanwhile). Several
+ * callers ask once: checkSession keeps one question in flight. Returns the function that stops listening. */
+function watchVisibility() {
+  const document = globalThis.document;
+  if (!document?.addEventListener) return () => {};
+  const ask = () => {
+    if (document.visibilityState === "visible") checkSession();
+  };
+  document.addEventListener("visibilitychange", ask);
+  return () => document.removeEventListener("visibilitychange", ask);
+}
+
 /**
  * @param {object} options
  * @param {(type: string, data: object) => void} options.onEvent
@@ -81,23 +123,51 @@ function openHub(url, query) {
  * @param {boolean} [options.keepOpen] the caller cannot resync on a new connection: the stream stays open while the tab is hidden
  * @returns {() => void} disconnect function
  */
-export function connectEvents({ onEvent, onOpen, onClosed, keepOpen = false, url = "/api/events" }) {
-  if (url !== "/api/events") return connectAlone({ onEvent, onOpen, onClosed, url });
+export function connectEvents({ onEvent, onOpen, onClosed: closedBy, keepOpen = false, url = "/api/events" }) {
+  // A stream that closed for good may mean the session is gone (the server closes the stream of a revoked or expired one): the session is
+  // asked once per connection however many callers hear of it (ADR-194). A custom URL is not opened again.
+  if (url !== "/api/events") {
+    const connection = {};
+    return connectAlone({
+      onEvent,
+      onOpen,
+      onClosed: () => {
+        if (asked !== connection) {
+          asked = connection;
+          checkSession();
+        }
+        closedBy?.();
+      },
+      url,
+    });
+  }
+  const stopWatching = watchVisibility();
   // the first HTML says how the switch looked when it was written (its mark); whoever opens the stream first tells the server, which
   // answers with the state first if it has changed since (stop-state.js)
   const mark = peekShellState("stop_mark");
   hub ??= openHub(url, mark ? `stop=${encodeURIComponent(mark)}` : "");
   const shared = hub;
-  const listener = { onEvent, onOpen, onClosed, keepOpen };
+  // The session is good, so a stream that closed for good is opened again (recover); once it has opened, the next pause starts short again.
+  const onClosed = () => {
+    closedBy?.();
+    recover(shared);
+  };
+  const onOpened = () => {
+    shared.reopenDelay = null;
+    onOpen?.();
+  };
+  const listener = { onEvent, onOpen: onOpened, onClosed, keepOpen };
   shared.listeners.add(listener);
   if (keepOpen) shared.pause.sync(); // a paused stream opens again for it
   // a caller that joins late hears what it missed: the connection is open, or it was refused before this caller came
-  if (shared.opened) queueMicrotask(() => shared.listeners.has(listener) && onOpen?.());
+  if (shared.opened) queueMicrotask(() => shared.listeners.has(listener) && onOpened());
   if (shared.failed) queueMicrotask(() => shared.listeners.has(listener) && onClosed?.());
   return () => {
+    stopWatching();
     shared.listeners.delete(listener);
     if (!shared.listeners.size) {
       shared.pause.stop();
+      clearTimeout(shared.recovery?.timer);
       globalThis.document?.removeEventListener?.("visibilitychange", shared.onVisibility);
       shared.source.close();
       if (hub === shared) hub = null;

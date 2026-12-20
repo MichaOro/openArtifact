@@ -7,7 +7,7 @@ const realFetch = globalThis.fetch;
 let assigned;
 beforeEach(() => {
   assigned = [];
-  globalThis.window = { location: { pathname: "/pipelines/flow", search: "?x=1", assign: (url) => assigned.push(url) } };
+  globalThis.window = { location: { pathname: "/pipelines/flow", search: "?x=1", replace: (url) => assigned.push(url) } };
 });
 afterEach(() => {
   globalThis.fetch = realFetch;
