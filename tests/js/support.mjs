@@ -18,6 +18,12 @@ export class FakeNode {
     this.textContent = "";
   }
 
+  /** The icon an <svg> of icons.js names: its <use> points at icons.svg#name. */
+  get iconName() {
+    const use = this.children.find((child) => child instanceof FakeNode && child.tagName === "use");
+    return use?.attributes?.href.split("#")[1];
+  }
+
   append(...items) {
     this.children.push(...items);
   }
@@ -33,7 +39,6 @@ export class FakeNode {
   cloneNode() {
     const copy = new FakeNode(this.tagName);
     copy.children = [...this.children];
-    copy.iconName = this.iconName;
     return copy;
   }
 
@@ -58,15 +63,14 @@ export function textOf(node) {
   return node.children.map(textOf).join("") + (node.textContent ?? "");
 }
 
-/** Install `document` with the icon template for the given names (every icon is an <svg>). */
-export function installDocument(iconNames = []) {
-  const icons = new Map(iconNames.map((name) => [name, Object.assign(new FakeNode("svg"), { iconName: name })]));
+/** Install `document`; an icon is an <svg> with a <use> (the names are no longer needed, they stay for the callers). */
+export function installDocument(_iconNames = []) {
   globalThis.document = {
     createElement: (tag) => new FakeNode(tag),
+    createElementNS: (_namespace, tag) => new FakeNode(tag),
     createDocumentFragment: () => new FakeNode("#fragment"),
     createTextNode: (text) => String(text),
-    getElementById: (id) =>
-      id === "icons" ? { content: { querySelector: (selector) => icons.get(/data-icon="([^"]+)"/.exec(selector)[1]) ?? null } } : null,
+    getElementById: () => null,
   };
 }
 

@@ -86,11 +86,6 @@
     </div>
 </div>
 
-<template id="ex-row-template">
-    <tr class="ex-row">
-{% for column in region('openartifact.executions.columns') if column.config and column.config.cell %}{% include column.config.cell %}
-{% endfor %}    </tr>
-</template>
 
 {% call modal("retention-modal", t('common.retention'), size="wide", reason="the rule builder: rows of conditions") %}
 <form class="task-form" id="retention-form" novalidate>

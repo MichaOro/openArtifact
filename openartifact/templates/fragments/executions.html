@@ -1,0 +1,6 @@
+{# The row of the execution list that the script clones (see fragments/board.html). #}
+<template id="ex-row-template">
+    <tr class="ex-row">
+{% for column in region('openartifact.executions.columns') if column.config and column.config.cell %}{% include column.config.cell %}
+{% endfor %}    </tr>
+</template>

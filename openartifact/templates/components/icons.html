@@ -1,8 +1,12 @@
-{# Inline SVG icon macro (Lucide-style, stroke = currentColor). Add new icons here, and to `icon_names`:
-   base.html renders every icon once into <template id="icons"> for static/js/components/icons.js. #}
+{# The icons (Lucide-style, stroke = currentColor). Add a new icon here, and to `icon_names`. The shapes exist once, in `shapes`:
+   icon_sprite.svg turns them into one <symbol> each (web/icon_assets.py serves it, fingerprinted, with the build), a page draws
+   <svg class="icon"><use href=".../icons.svg#name"> (the stroke is the rule `.icon` of base.css), and static/js/components/icons.js
+   does the same for an icon it draws itself. #}
 {% set icon_names = ["board", "pipeline", "action", "play", "stop", "layers", "logout", "pencil", "chevrons-left", "sun", "moon", "inbox", "parent", "columns", "chevrons-right", "plus", "trash", "x", "check", "logo", "code", "http", "clock", "list", "more", "if", "switch", "tag", "arrow-up", "arrow-down", "settings", "agent", "plug", "refresh", "undo", "github", "database", "line-curved", "line-straight", "line-elbow", "chevron-down", "message", "grip", "key", "copy", "info", "user", "globe", "resize-corner", "shield", "chevron-right", "chevron-left", "layout", "card", "search", "filter", "grid", "expand", "bold", "italic", "strike", "heading", "list-ordered", "quote", "code-block", "link", "pin", "eye", "hand", "fast-forward", "flag", "tags", "rerun", "sort", "repeat", "folder", "window", "alert-triangle", "alert-circle", "tree", "bookmark"] %}
 {% macro icon(name, class="") -%}
-<svg class="icon {{ class }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+<svg class="icon{{ ' ' ~ class if class }}" aria-hidden="true" focusable="false"><use href="{{ static_url('icons.svg') }}#{{ name }}"/></svg>
+{%- endmacro %}
+{% macro shapes(name) -%}
 {%- if name == "board" %}<rect x="3" y="3" width="5" height="18" rx="1.5"/><rect x="10" y="3" width="5" height="12" rx="1.5"/><rect x="17" y="3" width="4" height="8" rx="1.5"/>
 {%- elif name == "pipeline" %}<circle cx="5" cy="12" r="2"/><circle cx="19" cy="12" r="2"/><path d="M7 12h10"/><path d="m14 9 3 3-3 3"/>
 {%- elif name == "action" %}<path d="M13 2 4 14h7l-1 8 9-12h-7Z"/>
@@ -84,5 +88,5 @@
 {%- elif name == "alert-triangle" %}<path d="m21.73 18-8-14a2 2 0 0 0-3.46 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/>
 {%- elif name == "alert-circle" %}<circle cx="12" cy="12" r="9"/><path d="M12 8v4"/><path d="M12 16h.01"/>
 {%- elif name == "tree" %}<path d="M21 6H8"/><path d="M21 12h-8"/><path d="M21 18h-8"/><path d="M3 6v4c0 1.1.9 2 2 2h3"/><path d="M3 10v6c0 1.1.9 2 2 2h3"/>
-{%- endif %}</svg>
+{%- endif %}
 {%- endmacro %}

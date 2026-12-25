@@ -1,0 +1,1 @@
+{% from "components/icons.html" import icon_names, shapes %}<svg xmlns="http://www.w3.org/2000/svg">{% for name in icon_names %}<symbol id="{{ name }}" viewBox="0 0 24 24">{{ shapes(name) }}</symbol>{% endfor %}</svg>

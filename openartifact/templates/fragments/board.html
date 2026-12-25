@@ -1,0 +1,40 @@
+{# The inert markup of the board that the first paint does not need: the lane and the card the script clones. Made once per language
+   at start (web/fragment_assets.py), served fingerprinted, drawn into the page by static/js/components/fragments.js. No data of an instance
+   or a person may appear here. #}
+{% from "components/lane.html" import lane %}
+{% from "components/icons.html" import icon %}
+<template id="lane-template">{{ lane("", "") }}</template>
+
+<template id="task-card-template">
+    <li class="task-card" tabindex="0" aria-keyshortcuts="Enter Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown Delete" aria-haspopup="dialog">
+        <div class="task-card__content">
+            <h3 class="task-card__title"></h3>
+            <p class="task-card__body"></p>
+            <ul class="task-card__tags" hidden></ul>
+            <ul class="task-card__labels" hidden></ul>
+            <p class="task-card__meta" hidden></p>
+        </div>
+        {# the icon row of the card's corner (ADR-149 addendum 1): one flexible icon list, watch, pin, bin; the board script orders and shows them #}
+        <span class="task-card__icons" data-card-icons>
+            <button type="button" class="icon-button icon-button--quiet icon-button--sm task-card__watch" data-watch-task hidden
+                    aria-haspopup="dialog" aria-expanded="false" title="{{ t('tasks.board.watching') }}">{{ icon("bookmark") }}</button>
+            <button type="button" class="icon-button icon-button--quiet icon-button--sm task-card__pin" data-pin-task hidden
+                    title="{{ t('tasks.board.unpin') }}">{{ icon("pin") }}</button>
+            <button type="button" class="icon-button icon-button--quiet icon-button--sm is-danger task-card__delete" data-delete-task
+                    aria-label="{{ t('index.delete_artifact') }}" title="{{ t('index.delete_artifact') }}">{{ icon("trash") }}</button>
+        </span>
+        <div class="task-card__progress" data-progress hidden>
+            <progress class="progress" data-progress-bar max="1" value="0"></progress>
+            <span class="task-card__progress-text" data-progress-text></span>
+            <button type="button" class="icon-button icon-button--quiet icon-button--xs task-card__done" data-done-task hidden>{{ icon("check") }}</button>
+        </div>
+        <div class="task-card__group" data-group hidden>
+            <div class="task-card__group-head">
+                <button type="button" class="task-card__group-toggle" data-group-toggle aria-expanded="false">{{ icon("chevron-down") }}<span data-group-count></span></button>
+                <span class="task-card__group-tools" data-group-tools></span>
+            </div>
+            <ul class="task-card__group-list" data-group-list hidden></ul>
+        </div>
+        <p class="task-card__run" hidden></p>
+    </li>
+</template>

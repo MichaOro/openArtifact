@@ -27,7 +27,9 @@ from openartifact.relay.tokens import RelayRecord
 from openartifact.version import __version__
 from openartifact.web.assets import install_assets, static_files
 from openartifact.web.catalogue_assets import generate_catalogues
+from openartifact.web.fragment_assets import generate_fragments
 from openartifact.web.generated import GeneratedFiles
+from openartifact.web.icon_assets import generate_icon_sprite
 from openartifact.web.i18n_assets import generate_dictionaries
 from openartifact.web.navigation import build_registry
 from openartifact.web.routes import templates as web_templates
@@ -155,8 +157,26 @@ def _assemble(settings: Settings, refuse: dict[str, str]) -> FastAPI:
     kind_slots.activate(kind_slots.kinds_of(app.state.core))
     generated = GeneratedFiles()
     generate_dictionaries(generated)
+    # the icons: one sprite of every shape, so a page draws <use> instead of carrying the shapes
+    generate_icon_sprite(generated, web_templates.env)
     # the catalogue of the kinds (what is the same for everyone, per language) is made from the kinds activated above (ADR-188)
     setattr(app, "_node_catalogue", generate_catalogues(generated))  # noqa: B010
+    # what the build cannot see: a part of another distribution whose template fails only while a page is drawn is drawn empty and is a
+    # finding, once; the parts of distribution 0 are included as they are
+    # private attributes of the application: app.state is the list of the services (a golden), these are no services
+    part_failures = PartFailures(app)
+    setattr(app, "_part_failures", part_failures)  # noqa: B010
+    setattr(  # noqa: B010
+        app,
+        "_contained_parts",
+        ContainedParts(web_templates.env, (DIST_NAME, CORE_OWNER), part_failures),
+    )
+    # the inert markup of the pages (the templates the script clones), made once per language like the dictionary (web/fragment_assets.py)
+    generate_fragments(
+        generated,
+        web_templates.env,
+        template_functions(app.state.core, getattr(app, "_contained_parts")),  # noqa: B009
+    )
     static_urls = StaticUrls(generated.build(fingerprint(asset_dirs, fallback=__version__)))
     web_templates.env.globals["static_url"] = static_urls
     setattr(app, "_static_urls", static_urls)  # noqa: B010
@@ -168,16 +188,6 @@ def _assemble(settings: Settings, refuse: dict[str, str]) -> FastAPI:
     check_regions(app.state.core, web_templates.env)
     # the same for the shell's regions, stylesheets and scripts: a part that cannot be drawn is refused here, no page fails for it
     check_shell(app.state.core, web_templates.env)
-    # what the build cannot see: a part of another distribution whose template fails only while a page is drawn is drawn empty and is a
-    # finding, once; the parts of distribution 0 are included as they are
-    # private attributes of the application: app.state is the list of the services (a golden), these are no services
-    part_failures = PartFailures(app)
-    setattr(app, "_part_failures", part_failures)  # noqa: B010
-    setattr(  # noqa: B010
-        app,
-        "_contained_parts",
-        ContainedParts(web_templates.env, (DIST_NAME, CORE_OWNER), part_failures),
-    )
     # the event types of other distributions are named after them (add. 22); a declaration that is not is refused as a whole
     catalogue_of(app.state.core)
     # the commands of the command line are read by the command line, not here; a value that is no command is refused here too (add. 22)

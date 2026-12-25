@@ -87,11 +87,8 @@ def test_a_kind_has_the_glyph_its_manifest_names(
     assert (kinds["stage"], kinds["pipeline"], kinds["timer"]) == ("layers", "pipeline", "clock")
     page.click("[data-add-menu]")
     page.locator(".ge-add__search").fill("Timer")
-    shown = page.locator('.ge-add__item[data-add="timer"] svg.icon').first.inner_html()
-    wanted = page.evaluate(
-        "() => document.querySelector('#icons').content.querySelector('[data-icon=\"clock\"] > svg').innerHTML"
-    )
-    assert shown == wanted
+    shown = page.locator('.ge-add__item[data-add="timer"] svg.icon use').first.get_attribute("href")
+    assert (shown or "").endswith("/icons.svg#clock")
 
 
 def test_the_menu_of_a_stage_shows_the_glyph_of_each_entry(

@@ -46,8 +46,8 @@ The application factory configures logging after building the MCP server.
 
 ### 3.3 Frontend single sources
 
-All icon paths live in `templates/components/icons.html` (rendered once into `<template id="icons">`, cloned by
-`static/js/components/icons.js`); storage keys are defined once in `theme.js` (`window.OpenArtifact.keys`) and used
+All icon paths live in `templates/components/icons.html` (made into one sprite, `/static/<build>/icons.svg`, that
+every page and `static/js/components/icons.js` draw with `<use>`); storage keys are defined once in `theme.js` (`window.OpenArtifact.keys`) and used
 through `storage.js`; the layout is `base_bare.html` extended by `base.html` and `login.html`; macros `alert()`,
 `form_modal()` and `confirm_modal()` replace copies. The graph editor is split into modules with a `ge-` class prefix,
 and the templates contain no inline scripts, which is what lets the Content-Security-Policy say `script-src 'self'`

@@ -12,22 +12,16 @@ afterEach(() => {
   delete globalThis.window;
 });
 
-test("icon clones the svg of the template and adds classes", async () => {
-  installDocument(["check"]);
+test("icon draws an svg that points into the sprite of its build and adds classes", async () => {
+  installDocument();
   const { icon } = await import(`${JS}components/icons.js`);
   const plain = icon("check");
   assert.equal(plain.tagName, "svg");
   assert.equal(plain.iconName, "check");
-  assert.deepEqual([...plain.classes], []);
-  assert.deepEqual([...icon("check", "a b").classes], ["a", "b"]);
-});
-
-test("an unknown icon is an error naming it; so is a page without the template", async () => {
-  const { icon } = await import(`${JS}components/icons.js`);
-  installDocument(["check"]);
-  assert.throws(() => icon("nope"), { message: 'Unknown icon "nope"' });
-  globalThis.document = { getElementById: () => null };
-  assert.throws(() => icon("check"), { message: 'Unknown icon "check"' });
+  assert.deepEqual([...plain.classes], ["icon"]);
+  assert.equal(plain.attributes["aria-hidden"], "true");
+  assert.match(plain.children[0].attributes.href, /\/static\/icons\.svg#check$/);
+  assert.deepEqual([...icon("check", "a b").classes], ["icon", "a", "b"]);
 });
 
 class FakeEventSource {

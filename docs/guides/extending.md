@@ -88,9 +88,9 @@ model for anything new.
    server's `connect_error`), `sections` (the inspector blocks, see `static/js/editor/inspector.js`). A kind
    without a view class uses the base `NodeView`. The inspector draws the settings from the server's
    description, one control per setting type.
-7. **Icons only through `templates/components/icons.html`.** Add the SVG to the `icon` macro and the name to
-   `icon_names` (base.html renders every icon once into `<template id="icons">`;
-   `static/js/components/icons.js` clones from there). No other file contains icon paths. The step list of the
+7. **Icons only through `templates/components/icons.html`.** Add the shapes to the `shapes` macro and the name to
+   `icon_names` (the server makes one sprite, `/static/<build>/icons.svg`, of them; a page and
+   `static/js/components/icons.js` draw an icon with `<use>`). No other file contains icon paths. The step list of the
    history needs no list in the browser: the server sends each step's `icon` (`NodeResultRead.icon`, from `step_icon`
    in `graph/node_types.py`: the manifest's `ui.step_icon`, else its `ui.icon`, else its `menu_icon`), and
    `static/js/tasks/history-step.js` draws it. Set `ui.step_icon` only when the step should show another glyph than the card.
