@@ -88,6 +88,33 @@ class SessionService:
             key, f"session-binding:{self._settings.api_token}".encode(), hashlib.sha256
         ).hexdigest()
 
+    def page_binding(self, session_id: str, subject: str) -> bytes:
+        """The value that ties a page to the browser session and the person it was written for (ADR-194). An HMAC with the secret key;
+        it is never written anywhere, a page carries it only masked (``mask_binding``)."""
+        key = self._settings.secret_key.encode()
+        message = f"page-binding:{session_id}:{subject}".encode()
+        return hmac.new(key, message, hashlib.sha256).digest()
+
+    def mask_binding(self, session_id: str, subject: str) -> str:
+        """The page binding for one response: a fresh random pad, then the binding XORed with it (hex). Two responses of the same session
+        share no byte, so a compressed page never shows a per-session constant beside reflected text (BREACH)."""
+        value = self.page_binding(session_id, subject)
+        pad = secrets.token_bytes(len(value))
+        return (pad + bytes(a ^ b for a, b in zip(value, pad, strict=True))).hex()
+
+    def binding_matches(self, masked: str, session_id: str, subject: str) -> bool:
+        """Whether a masked binding (as ``mask_binding`` wrote it) belongs to this session and person."""
+        expected = self.page_binding(session_id, subject)
+        try:
+            raw = bytes.fromhex(masked)
+        except ValueError:
+            return False
+        size = len(expected)
+        if len(raw) != 2 * size:
+            return False
+        value = bytes(a ^ b for a, b in zip(raw[:size], raw[size:], strict=True))
+        return hmac.compare_digest(value, expected)
+
     @property
     def max_age_seconds(self) -> int:
         return self._settings.session_max_days * 24 * 3600
@@ -163,6 +190,20 @@ class SessionService:
             return await session.scalar(
                 select(BrowserSession.id).where(BrowserSession.secret_hash == _hash(value))
             )
+
+    async def whose(self, value: str | None) -> tuple[str, str] | None:
+        """``(session id, subject)`` of a cookie value, whatever the session's state; read only."""
+        if not value or len(value) > 200:
+            return None
+        async with self._session() as session:
+            row = (
+                await session.execute(
+                    select(BrowserSession.id, BrowserSession.subject).where(
+                        BrowserSession.secret_hash == _hash(value)
+                    )
+                )
+            ).first()
+            return (row[0], row[1]) if row else None
 
     async def usable(self, session_id: str) -> bool:
         """Whether the session with this id would let a request in now. Read only: it reads the row afresh on every call, writes

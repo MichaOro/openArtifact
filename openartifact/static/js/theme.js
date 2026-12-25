@@ -202,10 +202,13 @@
     if (leavesBy(form, event.submitter, "/logout")) wipe();
   });
   /* A page restored from the back/forward cache shows what it showed at the time, whoever is signed in now: it is hidden at once
-     (synchronously, before anything is painted) and shown again only when the server says the session is still good. 401: wiped and sent to
+     (synchronously, before anything is painted) and shown again only when the server says the session is still good and, when the page carries a binding, that it belongs to the session and person signed in now (409: wiped, loaded again). 401: wiped and sent to
      the sign-in. Any other answer, no answer, or an answer that takes longer than ASK_LIMIT_MS: it stays hidden, asks once more, then
      loads again (which asks the server for the page). */
   var ASK_LIMIT_MS = 5000;
+  // The masked binding the server wrote into this page (none in open mode, on the sign-in page, or for the operator's token); read now, at load.
+  var bindingMeta = document.querySelector && document.querySelector('meta[name="oa-page-binding"]');
+  var pageBinding = bindingMeta ? bindingMeta.getAttribute("content") : "";
   window.addEventListener("pageshow", function (event) {
     if (!event.persisted || onLogin) return;
     root.hidden = true;
@@ -213,9 +216,10 @@
       var retry = function () { if (again) ask(false); else window.location.reload(); };
       var control = typeof window.AbortController === "function" ? new window.AbortController() : null;
       var timer = window.setTimeout(function () { if (control) control.abort(); else retry(); }, ASK_LIMIT_MS);
-      window.fetch("/api/session", { cache: "no-store", credentials: "same-origin", signal: control ? control.signal : undefined }).then(function (response) {
+      window.fetch("/api/session", { cache: "no-store", credentials: "same-origin", signal: control ? control.signal : undefined, headers: pageBinding ? { "X-OA-Page-Binding": pageBinding } : undefined }).then(function (response) {
         window.clearTimeout(timer);
         if (response.status === 204) root.hidden = false;
+        else if (response.status === 409) { wipe(); window.location.reload(); } // another session or person: wipe, ask the server for the page of the one signed in now
         else if (response.status === 401) { wipe(); window.location.replace(signInUrl()); }
         else retry();
       }, function () { window.clearTimeout(timer); retry(); });

@@ -99,6 +99,7 @@ function recover(shared) {
       shared.failed = false;
       shared.opened = false;
       shared.reopen();
+      shared.pause.sync(); // opened in a hidden tab: its grace period starts (and ends) as for any stream
     }, delay);
   });
 }

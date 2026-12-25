@@ -15,7 +15,9 @@
     <script type="application/json" id="page-modules">{{ page_modules }}</script>
 {% endif %}{% for url in shell_styles.bare %}    <link rel="stylesheet" href="{{ url }}">
 {% endfor %}    {% block styles %}{% endblock %}
-    {# Blocking on purpose: applies stored/system theme before first paint (no flash). #}
+{% if page_binding %}    {# Which session and person this page was written for, masked per response (web/page_binding.py); static/js/theme.js sends it when the page is restored. #}
+    <meta name="oa-page-binding" content="{{ page_binding }}">
+{% endif %}    {# Blocking on purpose: applies stored/system theme before first paint (no flash). #}
     <script src="{{ static_url('js/theme.js') }}"></script>
     {# After the styles and the theme: what the first paint needs is asked for first. #}
     {% block hints %}{% endblock %}

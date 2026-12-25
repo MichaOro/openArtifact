@@ -49,6 +49,7 @@ from openartifact.version import __version__ as APP_VERSION  # noqa: N812
 from openartifact.web import navigation
 from openartifact.web.first_data import context_processor as first_data_context
 from openartifact.web.first_data import first_data
+from openartifact.web.page_binding import context_processor as page_binding_context
 from openartifact.web.shell_state import context_processor as shell_state_context
 from openartifact.web.shell_state import load_shell_state
 from openartifact.web.static import ModuleGraph, StaticUrls
@@ -127,6 +128,7 @@ templates = Jinja2Templates(
         _navigation_context,
         shell_state_context,
         first_data_context,
+        page_binding_context,
     ],
 )
 install_i18n(templates)

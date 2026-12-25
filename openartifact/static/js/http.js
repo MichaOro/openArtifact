@@ -75,7 +75,7 @@ function takeDocumentData(url) {
   if (documentData === null) {
     documentData = new Map();
     if (typeof document !== "undefined" && typeof document.querySelectorAll === "function") {
-      for (const node of document.querySelectorAll("script[data-first-get]")) documentData.set(node.getAttribute("data-first-get"), node);
+      for (const node of document.querySelectorAll("#first-data > script[data-first-get]")) documentData.set(node.getAttribute("data-first-get"), node);
     }
   }
   const node = documentData.get(url);

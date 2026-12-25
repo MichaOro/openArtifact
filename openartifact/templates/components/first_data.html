@@ -1,4 +1,6 @@
 {# The small answers the page asks first (web/first_data.py), one block each, keyed by the URL the page asks for. static/js/http.js hands a block to the first
-   identical GET and removes the node; everything else goes to the network. `tojson` writes each safe for a script element. #}
-{% for url, value in first_data.items() %}    <script type="application/json" data-first-get="{{ url }}">{{ value|tojson }}</script>
-{% endfor %}
+   identical GET and removes the node; everything else goes to the network. The blocks are the children of #first-data, so a script node a page adds elsewhere is never taken for one. `tojson` writes each safe for a script element. #}
+{% if first_data %}<div id="first-data" hidden>
+{% endif %}{% for url, value in first_data.items() %}    <script type="application/json" data-first-get="{{ url }}">{{ value|tojson }}</script>
+{% endfor %}{% if first_data %}</div>
+{% endif %}
