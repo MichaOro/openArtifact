@@ -14,6 +14,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from openartifact import identity, security, session_binding
 from openartifact.api.deps import ServiceDep, SessionDep
 from openartifact.api.hardening import CLEAR_MARKER
 from openartifact.distribution import build_core
@@ -77,6 +78,17 @@ def _auth_context(request: Request) -> dict[str, bool]:
     return {"auth_enabled": bool(token), "is_operator": is_operator(token)}
 
 
+def _binding_context(request: Request) -> dict[str, str]:
+    """The masked binding of this page (``session_binding.py``) for a signed-in browser session, fresh for every response; none for the
+    token header, a managed token or open mode (nobody signed in to bind to)."""
+    session_id = security.current_session.get()
+    if security.access.get() != "session" or not session_id:
+        return {}
+    person = identity.current()
+    key = request.app.state.settings.secret_key
+    return {"page_binding": session_binding.page_value(key, session_id, person.id if person else "")}
+
+
 def _navigation_context(request: Request) -> dict[str, Any]:
     """The navigation of this page from the registry of the application (``app.state.navigation``): the sidebar, the
     rail of the artifact dialog and the entry the path belongs to. No page names its own entry."""
@@ -123,6 +135,7 @@ templates = Jinja2Templates(
     directory=str(Path(__file__).parent.parent / "templates"),
     context_processors=[
         _auth_context,
+        _binding_context,
         language_context,
         _navigation_context,
         shell_state_context,

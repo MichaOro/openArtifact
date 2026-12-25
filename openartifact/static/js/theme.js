@@ -203,9 +203,15 @@
   });
   /* A page restored from the back/forward cache shows what it showed at the time, whoever is signed in now: it is hidden at once
      (synchronously, before anything is painted) and shown again only when the server says the session is still good. 401: wiped and sent to
-     the sign-in. Any other answer, no answer, or an answer that takes longer than ASK_LIMIT_MS: it stays hidden, asks once more, then
+     the sign-in. The page's binding (<meta name="oa-binding">, masked per response, ADR-194) goes along in X-OA-Binding: 409 says the page was
+     written for another sign-in or person, which is a change of identity: wiped and loaded again, so the server answers for who is signed in
+     now. A page without a binding (open mode) is asked as before. Any other answer, no answer, or an answer that takes longer than ASK_LIMIT_MS: it stays hidden, asks once more, then
      loads again (which asks the server for the page). */
   var ASK_LIMIT_MS = 5000;
+  var bindingOfPage = function () {
+    var meta = typeof document.querySelector === "function" ? document.querySelector('meta[name="oa-binding"]') : null;
+    return meta && meta.getAttribute ? meta.getAttribute("content") || null : null;
+  };
   window.addEventListener("pageshow", function (event) {
     if (!event.persisted || onLogin) return;
     root.hidden = true;
@@ -213,9 +219,13 @@
       var retry = function () { if (again) ask(false); else window.location.reload(); };
       var control = typeof window.AbortController === "function" ? new window.AbortController() : null;
       var timer = window.setTimeout(function () { if (control) control.abort(); else retry(); }, ASK_LIMIT_MS);
-      window.fetch("/api/session", { cache: "no-store", credentials: "same-origin", signal: control ? control.signal : undefined }).then(function (response) {
+      var page = bindingOfPage();
+      var init = { cache: "no-store", credentials: "same-origin", signal: control ? control.signal : undefined };
+      if (page) init.headers = { "X-OA-Binding": page };
+      window.fetch("/api/session", init).then(function (response) {
         window.clearTimeout(timer);
         if (response.status === 204) root.hidden = false;
+        else if (response.status === 409) { wipe(); window.location.reload(); }
         else if (response.status === 401) { wipe(); window.location.replace(signInUrl()); }
         else retry();
       }, function () { window.clearTimeout(timer); retry(); });

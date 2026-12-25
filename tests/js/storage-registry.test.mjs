@@ -22,7 +22,7 @@ function memory(initial = {}) {
 }
 
 /** Runs theme.js as the browser would at the top of <head>. `fetch` answers `/api/session`; `calls` lists what the page did. */
-function load({ pathname = "/pipelines", local = {}, session = {}, fetchAnswer = null } = {}) {
+function load({ pathname = "/pipelines", local = {}, session = {}, fetchAnswer = null, binding = null } = {}) {
   const calls = { fetch: [], replace: [], reload: 0, channels: 0, console: [] };
   const listeners = { window: {}, document: {} };
   const root = { hidden: false, attrs: {}, getAttribute(k) { return this.attrs[k] ?? null; }, setAttribute(k, v) { this.attrs[k] = v; }, classList: { add() {}, remove() {} } };
@@ -46,6 +46,8 @@ function load({ pathname = "/pipelines", local = {}, session = {}, fetchAnswer =
     documentElement: root,
     dispatchEvent() {},
     addEventListener: (type, fn) => (listeners.document[type] ??= []).push(fn),
+    // the page binding of a signed-in page (ADR-194): <meta name="oa-binding" content="...">
+    querySelector: (selector) => (selector === 'meta[name="oa-binding"]' && binding !== null ? { getAttribute: (name) => (name === "content" ? binding : null) } : null),
   };
   const sandbox = {
     window,
@@ -198,6 +200,30 @@ test("pageshow with no answer stays hidden, asks once more, then loads the page 
   assert.equal(page.calls.reload, 1);
   assert.equal(pending.length, 2);
   assert.equal(page.sessionStorage.data.size, 1, "an unclear answer wipes nothing");
+});
+
+test("a restored page sends its binding to the server; 204 shows it, and nothing else of the page leaves", async () => {
+  const { page, pending } = restored({ binding: "pad.masked" });
+  assert.equal(page.calls.fetch[0][1].headers["X-OA-Binding"], "pad.masked");
+  pending[0].resolve({ status: 204 });
+  await flush();
+  assert.equal(page.root.hidden, false);
+});
+
+test("a 409 is a change of identity: the session keys are wiped, the page is loaded again and stays hidden meanwhile", async () => {
+  const { page, pending } = restored({ binding: "pad.masked" });
+  pending[0].resolve({ status: 409 });
+  await flush();
+  assert.equal(page.sessionStorage.data.size, 0);
+  assert.equal(page.calls.reload, 1);
+  assert.equal(page.calls.replace.length, 0, "no sign-in: the person is signed in, the server answers for them");
+  assert.equal(page.root.hidden, true);
+  assert.equal(pending.length, 1, "no second question");
+});
+
+test("a page without a binding (open mode) asks as before: no header, 409 never expected", () => {
+  const { page } = restored();
+  assert.equal("headers" in page.calls.fetch[0][1], false);
 });
 
 const OLD_LOCAL = { "oa-node-clipboard": "copied nodes", "oa-last-pipeline": '{"slug":"x"}', "oa-board-groups": '["Secret group"]', "oa-dry-run-card-1": "7", "oa-dry-run-card-abc": "8" };

@@ -164,6 +164,18 @@ class SessionService:
                 select(BrowserSession.id).where(BrowserSession.secret_hash == _hash(value))
             )
 
+    async def peek(self, value: str | None) -> SessionInfo | None:
+        """The session of a cookie value if it lets a request in now; read only (no ``last_seen_at``, unlike ``verify``)."""
+        if not value or len(value) > 200:
+            return None
+        async with self._session() as session:
+            row = await session.scalar(
+                select(BrowserSession).where(BrowserSession.secret_hash == _hash(value))
+            )
+            if row is None or not self._usable(row, _now()):
+                return None
+            return SessionInfo(row.id, row.kind, row.subject)
+
     async def usable(self, session_id: str) -> bool:
         """Whether the session with this id would let a request in now. Read only: it reads the row afresh on every call, writes
         nothing and never touches ``last_seen_at`` (an open tab that only asks must still reach the idle limit)."""

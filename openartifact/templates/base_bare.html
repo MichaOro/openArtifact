@@ -5,7 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="color-scheme" content="light dark">
     <link rel="icon" type="image/svg+xml" href="{{ static_url('favicon.svg') }}">
-    <title>{% block title %}OpenArtifact{% endblock %}</title>
+{% if page_binding %}    {# The page's binding, masked per response (session_binding.py; ADR-194). The pageshow guard of theme.js sends it to /api/session. #}
+    <meta name="oa-binding" content="{{ page_binding }}">
+{% endif %}    <title>{% block title %}OpenArtifact{% endblock %}</title>
     {% include "components/head_i18n.html" %}
     {# The sizes the browser holds a text to, as stored now (ADR-178 addendum 4; static/js/limits.js reads them). #}
     <script type="application/json" id="size-limits">{{ size_limits_json() }}</script>

@@ -57,8 +57,8 @@ function signIn() {
 
 /** The small answers the server wrote into the first HTML (`<script type="application/json" data-first-get="/api/...">`, web/first_data.py): the
  * answer of the route, made by the same code. The first identical GET of this document (same URL, nothing in its options) is answered from the block
- * and the node is removed; every later GET, and every GET with a body, a method or a hook on the response, goes to the network. Read once, at the
- * first GET (the nodes are in the document before any module runs). An unreadable block is dropped and the request goes out. */
+ * and the node is removed; every later GET, and every GET with a body, a method or a hook on the response, goes to the network. Collected once, when
+ * this module is evaluated (the nodes are in the document before any module runs). An unreadable block is dropped and the request goes out. */
 let documentData = null;
 /** The URLs answered from the document so far, each with its answer as text: what a stream that opens later asks again, because the HTML is older
  * than the stream (`unlessUnchanged` then leaves a page that is already right alone). */
@@ -71,13 +71,22 @@ function canonical(value) {
   );
 }
 
-function takeDocumentData(url) {
-  if (documentData === null) {
-    documentData = new Map();
-    if (typeof document !== "undefined" && typeof document.querySelectorAll === "function") {
-      for (const node of document.querySelectorAll("script[data-first-get]")) documentData.set(node.getAttribute("data-first-get"), node);
-    }
+/** The blocks the server wrote: the scripts inside its own container `#first-data` (templates/components/first_data.html), by URL. A script that
+ * a page or an injected text adds anywhere else, or later, is not one of them: nothing it says is taken for an answer of the server. */
+export function collectDocumentData(doc) {
+  const blocks = new Map();
+  const container = typeof doc?.querySelector === "function" ? doc.querySelector("#first-data") : null;
+  if (container && typeof container.querySelectorAll === "function") {
+    for (const node of container.querySelectorAll("script[data-first-get]")) blocks.set(node.getAttribute("data-first-get"), node);
   }
+  return blocks;
+}
+
+// Collected once, when this module is evaluated: before any script of a page has run its first request, so none that it adds can be in it.
+documentData = collectDocumentData(typeof document === "undefined" ? null : document);
+
+function takeDocumentData(url) {
+  documentData ??= collectDocumentData(typeof document === "undefined" ? null : document); // after a reset (tests)
   const node = documentData.get(url);
   if (!node) return undefined;
   documentData.delete(url);

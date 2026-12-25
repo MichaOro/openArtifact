@@ -10,9 +10,19 @@ const realDocument = globalThis.document;
 let asked;
 let nodes;
 
-function page(blocks) {
-  nodes = Object.entries(blocks).map(([url, text]) => ({ url, textContent: text, removed: false, getAttribute: () => url, remove() { this.removed = true; } }));
-  globalThis.document = { querySelectorAll: (selector) => (selector === "script[data-first-get]" ? nodes : []) };
+function node(url, text) {
+  return { url, textContent: text, removed: false, getAttribute: () => url, remove() { this.removed = true; } };
+}
+
+/** A document whose server container (`#first-data`) holds `blocks`; `foreign` are scripts of the same kind anywhere else in the document. */
+function page(blocks, foreign = {}) {
+  nodes = Object.entries(blocks).map(([url, text]) => node(url, text));
+  const others = Object.entries(foreign).map(([url, text]) => node(url, text));
+  globalThis.document = {
+    querySelector: (selector) => (selector === "#first-data" ? { querySelectorAll: (inner) => (inner === "script[data-first-get]" ? nodes : []) } : null),
+    querySelectorAll: (selector) => (selector === "script[data-first-get]" ? [...nodes, ...others] : []),
+  };
+  return others;
 }
 
 beforeEach(() => {
@@ -112,4 +122,23 @@ test("the order of the keys does not make a read a change (the document writes t
   const shown = [];
   unlessUnchanged("/api/board/sort", (answer) => shown.push(answer))({ b: { d: 3, c: 2 }, a: 1 });
   assert.deepEqual(shown, []);
+});
+
+test("a block outside the server's container is no answer of the server: the request goes out and the node stays", async () => {
+  const [foreign] = page({ "/api/lanes": '["server"]' }, { "/api/board/sort": '{"injected":true}' });
+  assert.deepEqual(await request("/api/board/sort"), { from: "network" });
+  assert.equal(foreign.removed, false);
+  assert.deepEqual(await request("/api/lanes"), ["server"]);
+});
+
+test("a block added to the container after the blocks were collected is not taken", async () => {
+  page({ "/api/lanes": '["server"]' });
+  assert.deepEqual(firstDataOf("/api/lanes"), ["server"]); // collected now
+  nodes.push(node("/api/board/sort", '{"late":true}'));
+  assert.equal(firstDataOf("/api/board/sort"), undefined);
+});
+
+test("a document without the container holds no block, whatever scripts it has", async () => {
+  globalThis.document = { querySelector: () => null, querySelectorAll: () => [node("/api/lanes", '["x"]')] };
+  assert.deepEqual(await request("/api/lanes"), { from: "network" });
 });

@@ -99,6 +99,7 @@ function recover(shared) {
       shared.failed = false;
       shared.opened = false;
       shared.reopen();
+      shared.pause.sync(); // a tab that is hidden now must not hold the new connection: its pause is decided again
     }, delay);
   });
 }
