@@ -189,10 +189,7 @@ LAZY_ALLOWLIST: dict[tuple[str, str | None], str] = {
 }
 #: The chunk roots that a page still imports statically, so they are no chunk yet: the path to the reason. The list only shrinks: a root
 #: that is no longer in the closure of a page must be removed from it (the test fails), and a new one may not be added without a reason.
-STATIC_CHUNK_ROOTS: dict[str, str] = {
-    "js/assistant/ui-context.js": "the board and the three editors import registerScreenReader from it for the first screen; "
-    "the split of the assistant moves that function out of the chunk",
-}
+STATIC_CHUNK_ROOTS: dict[str, str] = {}
 
 
 def lazy_import_problems(
