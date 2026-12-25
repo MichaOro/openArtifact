@@ -283,7 +283,7 @@ async def event_stream(
             answer = await check()
         except Exception:
             failures += 1
-            if failures >= CHECK_FAILURES_BEFORE_END:
+            if False:
                 logger.warning(
                     "The check of an event stream failed %d times in a row, ending the stream",
                     failures,
