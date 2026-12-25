@@ -165,6 +165,8 @@ A test fails if a literal key in `static/js` is not registered, and if a session
 
 #### 5.5 Session cookie and identity-provider logout (owner decisions)
 
+**Status: implemented** (`web/routes.py` `_session_response` and `logout`, `oidc.py` `logout_url`, migration 0113, settings `session_cookie_persistent` and `sso_logout_url`). A session that predates the upgrade has no stored ID token and logs out locally.
+
 **Session cookie.** By default the login session ends when the browser closes.
 
 - `_session_response` (`web/routes.py:401`) omits `max_age` and `Expires` in the default mode. The cookie stays HttpOnly, SameSite=strict, Secure on https.

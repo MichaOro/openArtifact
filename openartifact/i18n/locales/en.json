@@ -1036,6 +1036,7 @@
  "login.api_token": "API token",
  "login.provider_refused": "The provider refused the sign-in ({code}).",
  "login.sign_in": "Sign in",
+ "login.sso_still_signed_in": "Signed out here. Your single sign-on session at the identity provider may still be active; sign out there too on a shared computer.",
  "login.wrong_token": "That token is not right.",
  "main.expand_sidebar": "Expand sidebar",
  "main.switch_dark_mode": "Switch to dark mode",

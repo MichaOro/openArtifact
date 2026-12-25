@@ -111,6 +111,7 @@ class SessionService:
             email=((identity.email or "") if identity else "")[:255],
             groups=json.dumps(list(identity.groups) if identity else []),
             agent=agent[:120],
+            id_token=(identity.id_token if identity and kind == "sso" else None),
             created_at=now,
             last_seen_at=now,
             expires_at=now + timedelta(seconds=self.max_age_seconds),
@@ -173,6 +174,13 @@ class SessionService:
 
     async def revoke_value(self, value: str | None) -> str | None:
         """Revoke the session of a cookie value (a logout); its id, or ``None`` when there was none."""
+        ended = await self.end_value(value)
+        return ended[0] if ended else None
+
+    async def end_value(self, value: str | None) -> tuple[str, str | None] | None:
+        """Revoke the session of a cookie value and clear its stored ID token; ``(id, the ID token it had)`` or ``None``.
+
+        The token is returned only to the logout, which hands it to the provider as ``id_token_hint``."""
         if not value or len(value) > 200:
             return None
         async with self._session() as session:
@@ -181,10 +189,12 @@ class SessionService:
             )
             if row is None:
                 return None
-            if row.revoked_at is None:
-                row.revoked_at = _now()
+            hint = row.id_token if row.revoked_at is None else None
+            if row.revoked_at is None or row.id_token is not None:
+                row.revoked_at = row.revoked_at or _now()
+                row.id_token = None
                 await session.commit()
-            return row.id
+            return row.id, hint
 
     async def revoke(self, session_id: str) -> bool:
         """Revoke one session by id; whether there was such an active one."""
@@ -192,7 +202,7 @@ class SessionService:
             done = await session.execute(
                 update(BrowserSession)
                 .where(BrowserSession.id == session_id, BrowserSession.revoked_at.is_(None))
-                .values(revoked_at=_now())
+                .values(revoked_at=_now(), id_token=None)
             )
             await session.commit()
             return bool(done.rowcount)  # type: ignore[attr-defined]
@@ -203,7 +213,7 @@ class SessionService:
             query = update(BrowserSession).where(BrowserSession.revoked_at.is_(None))
             if keep:
                 query = query.where(BrowserSession.id != keep)
-            done = await session.execute(query.values(revoked_at=_now()))
+            done = await session.execute(query.values(revoked_at=_now(), id_token=None))
             await session.commit()
             return int(done.rowcount)  # type: ignore[attr-defined]
 

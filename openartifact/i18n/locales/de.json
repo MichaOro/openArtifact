@@ -1229,6 +1229,7 @@
  "login.api_token": "API-Token",
  "login.provider_refused": "Der Anbieter hat die Anmeldung abgelehnt ({code}).",
  "login.sign_in": "Anmelden",
+ "login.sso_still_signed_in": "Hier abgemeldet. Deine Single-Sign-on-Sitzung beim Identitätsanbieter kann noch aktiv sein; melde dich auf einem gemeinsam genutzten Rechner dort ebenfalls ab.",
  "login.wrong_token": "Dieses Token ist nicht richtig.",
  "main.expand_sidebar": "Seitenleiste ausklappen",
  "main.switch_dark_mode": "Zum dunklen Modus wechseln",

@@ -381,7 +381,11 @@ async def workbench_file(ref: str, file_id: str) -> RedirectResponse:
 
 
 def _signin_page(
-    request: Request, target: str, error: str | None = None, status_code: int = 401
+    request: Request,
+    target: str,
+    error: str | None = None,
+    status_code: int = 401,
+    notice: str | None = None,
 ) -> HTMLResponse:
     settings = request.app.state.settings
     return templates.TemplateResponse(
@@ -390,6 +394,7 @@ def _signin_page(
         context={
             "next": target,
             "error": error,
+            "notice": notice,
             "sso_label": settings.oidc_button_label if settings.oidc_enabled else None,
         },
         status_code=status_code if error else 200,
@@ -401,7 +406,12 @@ async def login_page(request: Request, next: str = "/") -> Response:
     """The sign-in page; without a configured token there is nothing to sign in to."""
     if not request.app.state.settings.api_token:
         return RedirectResponse("/", status_code=303)
-    return _signin_page(request, safe_next(next))
+    notice = (
+        t("login.sso_still_signed_in", language_for(request))
+        if request.query_params.get("signed_out") == "local"
+        else None
+    )
+    return _signin_page(request, safe_next(next), notice=notice)
 
 
 async def _read_capped(request: Request, limit: int) -> bytes | None:
@@ -464,7 +474,7 @@ async def _session_response(
     response.set_cookie(
         cookie_name(secure),
         value,
-        max_age=sessions.max_age_seconds,
+        max_age=sessions.max_age_seconds if settings.session_cookie_persistent else None,
         httponly=True,
         samesite="strict",
         secure=secure,
@@ -538,16 +548,37 @@ async def sso_callback(request: Request) -> Response:
 
 @router.post("/logout", response_model=None, include_in_schema=False)
 async def logout(request: Request) -> Response:
-    """Sign out: the session ends on the server (a copy of the cookie stops working), then the browser forgets it."""
+    """Sign out: the session ends on the server (a copy of the cookie stops working), then the browser forgets it.
+
+    A session that came through SSO also ends at the identity provider (ADR-194 5.5): the provider's end-session address
+    with the ID token kept on the server, else the configured ``sso_logout_url``, else a local logout and a notice."""
+    settings = request.app.state.settings
     sessions = getattr(request.app.state, "sessions", None)
+    hint: str | None = None
+    was_sso = False
     if sessions is not None:
         for name in (COOKIE, SECURE_COOKIE):
-            ended = await sessions.revoke_value(request.cookies.get(name))
+            ended = await sessions.end_value(request.cookies.get(name))
             if ended is not None:
                 await _audit(request, "logout", "ok", who="session")
-    response = RedirectResponse("/login", status_code=303)
+                hint = hint or ended[1]
+                was_sso = was_sso or ended[1] is not None
+    destination = "/login"
+    oidc: Oidc | None = getattr(request.app.state, "oidc", None)
+    if was_sso and oidc is not None:
+        base = settings.public_url.rstrip("/") or f"{request.url.scheme}://{request.url.netloc}"
+        remote = await oidc.logout_url(hint or "", f"{base}/login")
+        configured = settings.sso_logout_url.strip()
+        if remote:
+            destination = remote
+        elif configured.startswith(("http://", "https://")):
+            destination = configured
+        else:
+            destination = "/login?signed_out=local"
+    response = RedirectResponse(destination, status_code=303)
     response.delete_cookie(COOKIE)
     response.delete_cookie(SECURE_COOKIE, secure=True)
+    response.headers["Cache-Control"] = "no-store"
     # only this route asks the browser to purge its cache; a refusal by a guard never reaches here (ADR-194)
     response.headers[CLEAR_MARKER.decode()] = "1"
     return response

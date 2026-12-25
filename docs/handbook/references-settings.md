@@ -100,6 +100,8 @@ The operator sets these in the environment of the installation and restarts the 
 | `OPENARTIFACT_PUBLIC_URL` | empty | The public address, for single sign-on | [Sign-in and access](security-access.md) |
 | `OPENARTIFACT_COOKIE_SECURE` | `auto` | The `Secure` mark of the session cookie | [Sign-in and access](security-access.md) |
 | `OPENARTIFACT_SESSION_MAX_DAYS` | 30 | The longest life of a session | [Sign-in and access](security-access.md) |
+| `OPENARTIFACT_SESSION_COOKIE_PERSISTENT` | false | Whether the session cookie outlives the browser | [Sign-in and access](security-access.md) |
+| `OPENARTIFACT_SSO_LOGOUT_URL` | (empty) | Where an SSO logout goes when the provider has no end-session address | [Sign-in and access](security-access.md) |
 | `OPENARTIFACT_SESSION_IDLE_MINUTES` | 10080 | The idle time that ends a session | [Sign-in and access](security-access.md) |
 | `OPENARTIFACT_SECURITY_EVENTS_KEEP_DAYS` | 365 | How long security events are kept | [Protection while running](security-running.md) |
 | `OPENARTIFACT_MAX_REQUEST_BYTES` | 8388608 | The largest request body | [Errors and status codes](api-errors.md) |

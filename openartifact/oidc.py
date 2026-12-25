@@ -20,7 +20,7 @@ import json
 import logging
 import secrets
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from typing import Any
 from urllib.parse import quote_plus, urlencode, urlsplit
 
@@ -60,6 +60,7 @@ class Discovery:
     post_auth: (
         bool  # the client secret goes in the body (the provider offers no basic authentication)
     )
+    end_session_endpoint: str | None = None  # where a logout ends the provider's own session
 
 
 @dataclass(frozen=True)
@@ -78,6 +79,8 @@ class Identity:
     email: str | None  # only a verified address
     username: str | None
     groups: tuple[str, ...]
+    #: The checked ID token of this sign-in; kept server side for the logout only, never shown (``repr`` leaves it out).
+    id_token: str | None = field(default=None, repr=False, compare=False)
 
 
 def _b64(raw: bytes) -> str:
@@ -168,7 +171,30 @@ class Oidc:
             str(self._own(document, "jwks_uri")),
             self._own(document, "userinfo_endpoint", required=False),
             "client_secret_basic" not in methods and "client_secret_post" in methods,
+            self._own(document, "end_session_endpoint", required=False),
         )
+
+    async def logout_url(self, id_token: str, return_to: str) -> str | None:
+        """Where the browser ends the provider's session (RP-initiated logout), or ``None`` when the provider names no such address.
+
+        The address is the provider's own (same origin as the issuer); only ``id_token_hint``, ``post_logout_redirect_uri`` and
+        ``client_id`` are added."""
+        try:
+            async with httpx.AsyncClient(timeout=REQUEST_TIMEOUT, trust_env=False) as client:
+                found = await self.discover(client)
+        except SsoError:
+            return None
+        if not found.end_session_endpoint:
+            return None
+        query = urlencode(
+            {
+                "id_token_hint": id_token,
+                "post_logout_redirect_uri": return_to,
+                "client_id": self._settings.oidc_client_id,
+            }
+        )
+        separator = "&" if "?" in found.end_session_endpoint else "?"
+        return f"{found.end_session_endpoint}{separator}{query}"
 
     # ── step 1: send the browser away ──
 
@@ -222,7 +248,9 @@ class Oidc:
             claims = await self._complete(
                 client, found, claims, access if isinstance(access, str) else None
             )
-        return _identity(claims), str(sealed["t"])
+        raw = tokens.get("id_token")
+        who = replace(_identity(claims), id_token=raw if isinstance(raw, str) else None)
+        return who, str(sealed["t"])
 
     async def _exchange(
         self,

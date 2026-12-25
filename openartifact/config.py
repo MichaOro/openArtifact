@@ -89,6 +89,12 @@ class Settings(BaseSettings):
     oidc_allowed_groups: str = ""
     #: What the sign-in asks the provider for (``groups`` is what Authelia calls its groups claim).
     oidc_scopes: str = "openid profile email groups"
+    #: Where a logout of an SSO session sends the browser when the provider's discovery document names no ``end_session_endpoint``
+    #: (an absolute http(s) address). Empty: the logout is local and the login page says the provider may still be signed in.
+    sso_logout_url: str = ""
+    #: ``false`` (default): the session cookie ends with the browser (no ``Max-Age``, no ``Expires``). ``true``: it lasts
+    #: ``session_max_days`` days. The server-side lifetime of a session is the same in both modes.
+    session_cookie_persistent: bool = False
     #: The text of the button on the sign-in page.
     oidc_button_label: str = "Sign in with SSO"
     #: The public address of this application (``https://oa.example.org``) when the redirect address

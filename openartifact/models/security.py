@@ -34,6 +34,8 @@ class BrowserSession(Base):
     username: Mapped[str] = mapped_column(String(255), default="", server_default="")
     email: Mapped[str] = mapped_column(String(255), default="", server_default="")
     groups: Mapped[str] = mapped_column(Text, default="[]", server_default="[]")
+    #: The provider's ID token of an SSO sign-in, kept on the server only for ``id_token_hint`` at logout; ``None`` for a token sign-in.
+    id_token: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
     #: A short form of the browser's User-Agent, for the list of sessions.
     agent: Mapped[str] = mapped_column(String(120), default="", server_default="")
     created_at: Mapped[datetime] = mapped_column(default=_now)
