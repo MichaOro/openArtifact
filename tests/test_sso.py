@@ -319,6 +319,20 @@ def test_a_token_endpoint_that_refuses_the_code_gives_no_session(make: Make, idp
     assert _finish(client, params).status_code == 401 and not _signed_in(client)
 
 
+def test_a_link_to_a_card_comes_back_to_the_card_after_the_single_sign_on(
+    make: Make, idp: FakeIdp
+) -> None:
+    client = make()
+    start = client.get("/?artifact=12&tab=history", headers={"Accept": "text/html"})
+    page = client.get(start.headers["location"])
+    assert 'href="/login/sso?next=/%3Fartifact%3D12%26tab%3Dhistory"' in page.text
+    params = _begin(client, "/?artifact=12&tab=history")
+    idp.prepare(params["nonce"])
+    response = _finish(client, params)
+    assert response.status_code == 303
+    assert response.headers["location"] == "/?artifact=12&tab=history"
+
+
 @pytest.mark.parametrize("target", ["https://evil.example/", "//evil.example", "/\\evil.example"])
 def test_after_the_sign_in_only_a_path_of_the_application_is_a_target(
     make: Make, idp: FakeIdp, target: str

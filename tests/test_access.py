@@ -4,13 +4,14 @@ from __future__ import annotations
 
 from collections.abc import Generator, MutableMapping
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from fastapi.testclient import TestClient
 
 from openartifact.app import _create_app
 from openartifact.config import Settings
-from openartifact.security import TokenProtected
+from openartifact.security import TokenProtected, safe_next
 
 TOKEN = "t0ken-for-the-tests-" + "x" * 20
 HTML = {"Accept": "text/html"}
@@ -39,6 +40,75 @@ def test_a_page_without_the_token_leads_to_the_sign_in(secured: TestClient) -> N
     response = secured.get("/pipelines?x=1", headers=HTML, follow_redirects=False)
     assert response.status_code == 303
     assert response.headers["location"] == "/login?next=%2Fpipelines"
+
+
+def test_a_link_to_a_card_leads_back_to_the_card_after_the_sign_in(secured: TestClient) -> None:
+    response = secured.get("/?artifact=12&tab=history", headers=HTML, follow_redirects=False)
+    assert response.status_code == 303
+    location = urlsplit(response.headers["location"])
+    assert location.path == "/login"
+    assert parse_qs(location.query) == {"next": ["/?artifact=12&tab=history"]}
+
+
+def _next_of(client: TestClient, url: str) -> list[str]:
+    response = client.get(url, headers=HTML, follow_redirects=False)
+    assert response.status_code == 303
+    return parse_qs(urlsplit(response.headers["location"]).query)["next"]
+
+
+@pytest.mark.parametrize(
+    ("url", "kept"),
+    [
+        ("/?artifact=12&tab=history&q=secret+text", "/?artifact=12&tab=history"),
+        ("/?q=secret+text", "/"),
+        ("/?artifact=12%26next%3Dhttps://evil.example", "/"),
+        ("/?artifact=<script>", "/"),
+        ("/?artifact=12&tab=History", "/?artifact=12"),
+        ("/?artifact=12&workbench=0c1f8a52-6a3b-4f0e-9d2a-3b4c5d6e7f80", None),
+        ("/?artifact=12&workbench=a%23b%3Fc", "/?artifact=12"),
+        ("/?artifact=12%23x", "/"),
+        ("/?artifact=12%0d%0aSet-Cookie:x=1", "/"),
+        ("/?artifact=12&tab=history%26next%3D//evil.example", "/?artifact=12"),
+        ("/?artifact=12&artifact=13&next=https://evil.example", "/?artifact=12"),
+        ("/?artifact=a&artifact=13", "/"),
+        ("/pipelines?artifact=12&x=1", "/pipelines?artifact=12"),
+    ],
+)
+def test_only_the_parameters_that_name_a_place_survive_in_next(
+    secured: TestClient, url: str, kept: str | None
+) -> None:
+    expected = (
+        kept
+        or "/?artifact=12&workbench=0c1f8a52-6a3b-4f0e-9d2a-3b4c5d6e7f80"  # the order of the list
+    )
+    assert _next_of(secured, url) == [expected]
+
+
+@pytest.mark.parametrize(
+    "target", ["/\\x", "/a\nb", "/a\rb", "/a\x00b", "/a\x7fb", "//e", "http://e/", "x", None]
+)
+def test_next_refuses_what_is_not_a_clean_path_of_this_application(target: str | None) -> None:
+    assert safe_next(target) == "/"
+    assert safe_next("/?artifact=12&tab=history") == "/?artifact=12&tab=history"
+
+
+def test_a_link_to_a_card_keeps_its_place_through_every_step_of_the_sign_in(
+    secured: TestClient,
+) -> None:
+    landed = secured.get("/?artifact=12&tab=history&q=secret", headers=HTML, follow_redirects=True)
+    assert dict(landed.url.params) == {"next": "/?artifact=12&tab=history"}
+    assert "secret" not in landed.text
+    assert 'name="next" value="/?artifact=12&amp;tab=history"' in landed.text  # the form's field
+    page = secured.post(
+        "/login",
+        data={"token": TOKEN, "next": "/?artifact=12&tab=history"},
+        follow_redirects=False,
+    )
+    assert (page.status_code, page.headers["location"]) == (303, "/?artifact=12&tab=history")
+    wrong = secured.post(
+        "/login", data={"token": "nope", "next": "/?artifact=12"}, follow_redirects=False
+    )
+    assert 'value="/?artifact=12"' in wrong.text  # a second try keeps the place
 
 
 def test_the_whole_way_in_redirect_sign_in_and_back_to_the_page(secured: TestClient) -> None:
