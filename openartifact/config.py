@@ -75,6 +75,13 @@ class Settings(BaseSettings):
     #: Whether the session cookie is ``Secure`` (and named ``__Host-oa_session``): ``auto`` follows the
     #: request scheme, ``true`` is right behind a TLS-terminating proxy.
     cookie_secure: Literal["auto", "true", "false"] = "auto"
+    #: Whether the session cookie outlives the browser. Off (default): it is a session cookie, without ``Max-Age`` and ``Expires``, and
+    #: a closed browser is signed out (ADR-194, 5.5). On: it lasts as long as the session does (``session_max_days``). The limits kept
+    #: on the server (``session_max_days``, ``session_idle_minutes``) apply in both modes.
+    session_cookie_persistent: bool = False
+    #: Where a sign-out of a single-sign-on session sends the browser when the provider's discovery document names no
+    #: ``end_session_endpoint`` (an absolute http(s) address; empty: the sign-out stays local and the sign-in page says so).
+    sso_logout_url: str = ""
     #: Single sign-in through OpenID Connect (ADR-043), next to the API token: the address of the
     #: provider (Authelia, Keycloak, ...; its ``/.well-known/openid-configuration`` is read), the client
     #: the provider knows this application as, and the client secret. All three or none.

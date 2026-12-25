@@ -700,7 +700,7 @@
    "table",
    "browser_sessions",
    "browser_sessions",
-   "CREATE TABLE browser_sessions (id VARCHAR(36) NOT NULL, secret_hash VARCHAR(64) NOT NULL, binding VARCHAR(64) NOT NULL, kind VARCHAR(8) NOT NULL, subject VARCHAR(255) DEFAULT '' NOT NULL, username VARCHAR(255) DEFAULT '' NOT NULL, email VARCHAR(255) DEFAULT '' NOT NULL, groups TEXT DEFAULT '[]' NOT NULL, agent VARCHAR(120) DEFAULT '' NOT NULL, created_at DATETIME NOT NULL, last_seen_at DATETIME NOT NULL, expires_at DATETIME NOT NULL, revoked_at DATETIME, PRIMARY KEY (id))"
+   "CREATE TABLE browser_sessions (id VARCHAR(36) NOT NULL, secret_hash VARCHAR(64) NOT NULL, binding VARCHAR(64) NOT NULL, kind VARCHAR(8) NOT NULL, subject VARCHAR(255) DEFAULT '' NOT NULL, username VARCHAR(255) DEFAULT '' NOT NULL, email VARCHAR(255) DEFAULT '' NOT NULL, groups TEXT DEFAULT '[]' NOT NULL, agent VARCHAR(120) DEFAULT '' NOT NULL, created_at DATETIME NOT NULL, last_seen_at DATETIME NOT NULL, expires_at DATETIME NOT NULL, revoked_at DATETIME, id_token_hint TEXT, PRIMARY KEY (id))"
   ],
   [
    "table",
@@ -981,8 +981,8 @@
  ],
  "alembic_version": [
   [
-   "0112"
+   "0113"
   ]
  ],
- "sha256": "ec0ca985ca5cbc9ea80ce81e47d2b1b35e749a0101fd411dd159bd0242c44f16"
+ "sha256": "5c5dab1b0a0ee5aca54dfdd61df7640605bf3c9cb77dbbb777f4f5947fa67aea"
 }

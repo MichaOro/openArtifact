@@ -7,7 +7,7 @@ import logging
 import re
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, urlencode
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -381,7 +381,11 @@ async def workbench_file(ref: str, file_id: str) -> RedirectResponse:
 
 
 def _signin_page(
-    request: Request, target: str, error: str | None = None, status_code: int = 401
+    request: Request,
+    target: str,
+    error: str | None = None,
+    status_code: int = 401,
+    notice: str | None = None,
 ) -> HTMLResponse:
     settings = request.app.state.settings
     return templates.TemplateResponse(
@@ -390,6 +394,7 @@ def _signin_page(
         context={
             "next": target,
             "error": error,
+            "notice": notice,
             "sso_label": settings.oidc_button_label if settings.oidc_enabled else None,
         },
         status_code=status_code if error else 200,
@@ -397,11 +402,12 @@ def _signin_page(
 
 
 @router.get("/login", response_class=HTMLResponse, response_model=None, include_in_schema=False)
-async def login_page(request: Request, next: str = "/") -> Response:
+async def login_page(request: Request, next: str = "/", signed_out: str = "") -> Response:
     """The sign-in page; without a configured token there is nothing to sign in to."""
     if not request.app.state.settings.api_token:
         return RedirectResponse("/", status_code=303)
-    return _signin_page(request, safe_next(next))
+    notice = t("login.sso_still_active", language_for(request)) if signed_out == "sso" else None
+    return _signin_page(request, safe_next(next), notice=notice)
 
 
 async def _read_capped(request: Request, limit: int) -> bytes | None:
@@ -453,18 +459,25 @@ async def _audit(
 
 
 async def _session_response(
-    request: Request, target: str, kind: str, identity: Identity | None = None
+    request: Request,
+    target: str,
+    kind: str,
+    identity: Identity | None = None,
+    id_token: str | None = None,
 ) -> RedirectResponse:
     """The redirect that ends a sign-in: a new server-side session (WP-05) and its secret as the cookie."""
     settings = request.app.state.settings
     sessions = request.app.state.sessions
-    value, _ = await sessions.create(kind, identity, agent=request.headers.get("user-agent", ""))
+    value, _ = await sessions.create(
+        kind, identity, agent=request.headers.get("user-agent", ""), id_token_hint=id_token
+    )
     response = RedirectResponse(target, status_code=303)
     secure = cookie_secure(settings, request.url.scheme)
     response.set_cookie(
         cookie_name(secure),
         value,
-        max_age=sessions.max_age_seconds,
+        # a session cookie ends with the browser; only the opt-in setting makes it outlive it (ADR-194, 5.5)
+        max_age=sessions.max_age_seconds if settings.session_cookie_persistent else None,
         httponly=True,
         samesite="strict",
         secure=secure,
@@ -522,7 +535,7 @@ async def sso_callback(request: Request) -> Response:
         await _audit(request, "login.sso", "refused", f"the provider refused: {code}")
         return refuse(401, t("login.provider_refused", language_for(request), code=code))
     try:
-        who, target = await oidc.finish(cookie, query.get("state"), query.get("code"))
+        who, target, id_token = await oidc.finish(cookie, query.get("state"), query.get("code"))
     except SsoError as error:
         await _audit(request, "login.sso", "failed", error.message)
         return refuse(error.status, error.message)
@@ -531,23 +544,55 @@ async def sso_callback(request: Request) -> Response:
         await _audit(request, "login.sso", "refused", "not on the list", who=f"sso:{who.subject}")
         return refuse(403, "This account is not allowed to sign in here.")
     await _audit(request, "login.sso", "ok", who=f"session:{who.subject}")
-    response = await _session_response(request, safe_next(target), "sso", who)
+    response = await _session_response(request, safe_next(target), "sso", who, id_token)
     response.delete_cookie(STATE_COOKIE, path="/")
     return response
 
 
+async def _provider_logout(request: Request, oidc: Oidc | None, id_token: str | None) -> str | None:
+    """Where the provider's own session ends, for a sign-out of an SSO session: the address comes from the discovery document or
+    from ``sso_logout_url``, never from the request. ``None``: the sign-out stays local."""
+    settings = request.app.state.settings
+    if oidc is None:
+        return None
+    base = settings.public_url.rstrip("/") or f"{request.url.scheme}://{request.url.netloc}"
+    endpoint = await oidc.end_session_endpoint()
+    if endpoint:
+        return oidc.logout_url(endpoint, id_token, f"{base}/login", settings.oidc_client_id)
+    fallback = settings.sso_logout_url
+    if urlsplit(fallback).scheme in ("http", "https") and urlsplit(fallback).netloc:
+        return fallback
+    return None
+
+
 @router.post("/logout", response_model=None, include_in_schema=False)
 async def logout(request: Request) -> Response:
-    """Sign out: the session ends on the server (a copy of the cookie stops working), then the browser forgets it."""
+    """Sign out: the session ends on the server (a copy of the cookie stops working), then the browser forgets it.
+
+    A session that came through single sign-on also ends at the provider (ADR-194, 5.5)."""
     sessions = getattr(request.app.state, "sessions", None)
+    sso_token: str | None = None
+    was_sso = False
     if sessions is not None:
         for name in (COOKIE, SECURE_COOKIE):
-            ended = await sessions.revoke_value(request.cookies.get(name))
+            value = request.cookies.get(name)
+            kind = await sessions.kind_of(value)
+            ended, hint = await sessions.end_value(value)
             if ended is not None:
                 await _audit(request, "logout", "ok", who="session")
-    response = RedirectResponse("/login", status_code=303)
+                if kind == "sso":
+                    was_sso = True
+                    sso_token = hint or sso_token
+    away = None
+    if was_sso:
+        away = await _provider_logout(request, getattr(request.app.state, "oidc", None), sso_token)
+    response = RedirectResponse(
+        away or ("/login?signed_out=sso" if was_sso else "/login"), status_code=303
+    )
     response.delete_cookie(COOKIE)
     response.delete_cookie(SECURE_COOKIE, secure=True)
     # only this route asks the browser to purge its cache; a refusal by a guard never reaches here (ADR-194)
     response.headers[CLEAR_MARKER.decode()] = "1"
+    if away:
+        response.headers["Cache-Control"] = "no-store"
     return response

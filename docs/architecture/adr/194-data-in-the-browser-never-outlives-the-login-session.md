@@ -165,6 +165,8 @@ A test fails if a literal key in `static/js` is not registered, and if a session
 
 #### 5.5 Session cookie and identity-provider logout (owner decisions)
 
+**Status: implemented.** The session cookie, `session_cookie_persistent`, `sso_logout_url`, the `id_token_hint` column (migration 0113) and the provider redirect are in place; the login page notice for a local-only SSO sign-out is `/login?signed_out=sso`. The `client_id` parameter is sent too, as the specification allows. A discovery document without `end_session_endpoint` falls back to `sso_logout_url`.
+
 **Session cookie.** By default the login session ends when the browser closes.
 
 - `_session_response` (`web/routes.py:401`) omits `max_age` and `Expires` in the default mode. The cookie stays HttpOnly, SameSite=strict, Secure on https.

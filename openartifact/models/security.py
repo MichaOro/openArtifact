@@ -36,6 +36,9 @@ class BrowserSession(Base):
     groups: Mapped[str] = mapped_column(Text, default="[]", server_default="[]")
     #: A short form of the browser's User-Agent, for the list of sessions.
     agent: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    #: The ID token of an SSO sign-in, for the provider's sign-out (``id_token_hint``). Server side only: never in a cookie, a page, a
+    #: response body or a log; cleared when the session ends.
+    id_token_hint: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
     created_at: Mapped[datetime] = mapped_column(default=_now)
     last_seen_at: Mapped[datetime] = mapped_column(default=_now)
     expires_at: Mapped[datetime] = mapped_column()

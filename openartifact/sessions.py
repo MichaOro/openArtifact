@@ -97,6 +97,7 @@ class SessionService:
         kind: Literal["token", "sso"],
         identity: Identity | None = None,
         agent: str = "",
+        id_token_hint: str | None = None,
     ) -> tuple[str, str]:
         """A new session; ``(cookie value, session id)``. The value is shown to the browser only."""
         secret = secrets.token_urlsafe(32)
@@ -111,6 +112,7 @@ class SessionService:
             email=((identity.email or "") if identity else "")[:255],
             groups=json.dumps(list(identity.groups) if identity else []),
             agent=agent[:120],
+            id_token_hint=id_token_hint or None,
             created_at=now,
             last_seen_at=now,
             expires_at=now + timedelta(seconds=self.max_age_seconds),
@@ -171,20 +173,36 @@ class SessionService:
             row = await session.get(BrowserSession, session_id)
             return row is not None and self._usable(row, _now())
 
-    async def revoke_value(self, value: str | None) -> str | None:
-        """Revoke the session of a cookie value (a logout); its id, or ``None`` when there was none."""
+    async def kind_of(self, value: str | None) -> str | None:
+        """``token`` or ``sso`` for the session of a cookie value, whatever its state; ``None`` when there is none."""
         if not value or len(value) > 200:
             return None
+        async with self._session() as session:
+            return await session.scalar(
+                select(BrowserSession.kind).where(BrowserSession.secret_hash == _hash(value))
+            )
+
+    async def end_value(self, value: str | None) -> tuple[str | None, str | None]:
+        """Revoke the session of a cookie value (a logout); ``(its id or None, its ID token or None)``. The token is read
+        before it is cleared from the row, and only a session that was still active hands it out."""
+        if not value or len(value) > 200:
+            return None, None
         async with self._session() as session:
             row = await session.scalar(
                 select(BrowserSession).where(BrowserSession.secret_hash == _hash(value))
             )
             if row is None:
-                return None
+                return None, None
+            hint = row.id_token_hint if row.revoked_at is None else None
             if row.revoked_at is None:
                 row.revoked_at = _now()
-                await session.commit()
-            return row.id
+            row.id_token_hint = None
+            await session.commit()
+            return row.id, hint
+
+    async def revoke_value(self, value: str | None) -> str | None:
+        """Revoke the session of a cookie value (a logout); its id, or ``None`` when there was none."""
+        return (await self.end_value(value))[0]
 
     async def revoke(self, session_id: str) -> bool:
         """Revoke one session by id; whether there was such an active one."""
@@ -192,7 +210,7 @@ class SessionService:
             done = await session.execute(
                 update(BrowserSession)
                 .where(BrowserSession.id == session_id, BrowserSession.revoked_at.is_(None))
-                .values(revoked_at=_now())
+                .values(revoked_at=_now(), id_token_hint=None)
             )
             await session.commit()
             return bool(done.rowcount)  # type: ignore[attr-defined]
@@ -203,7 +221,7 @@ class SessionService:
             query = update(BrowserSession).where(BrowserSession.revoked_at.is_(None))
             if keep:
                 query = query.where(BrowserSession.id != keep)
-            done = await session.execute(query.values(revoked_at=_now()))
+            done = await session.execute(query.values(revoked_at=_now(), id_token_hint=None))
             await session.commit()
             return int(done.rowcount)  # type: ignore[attr-defined]
 

@@ -67,6 +67,15 @@ runs in a sandbox (section 5). The remaining risks are listed in arc42 chapter 1
   lists the active sessions (`GET /api/sessions`) and ends one (`DELETE /api/sessions/{id}`) or all others
   (`DELETE /api/sessions`). The cookie is `HttpOnly`, `SameSite=Strict`, `Secure` (and named `__Host-oa_session`) over HTTPS.
   Every browser signs in once more after the upgrade to migration 0083.
+- **A closed browser signs out.** The session cookie has no `Max-Age` and no `Expires`, so it ends with the browser
+  (`OPENARTIFACT_SESSION_COOKIE_PERSISTENT=true` opts back into a cookie that lasts as long as the session). Browsers that
+  restore their session on start restore this cookie too; set a low `OPENARTIFACT_SESSION_IDLE_MINUTES` where that matters. A
+  password manager may keep the API token from the sign-in form: on a shared machine do not let it.
+- **Signing out of SSO ends the provider's session too.** The ID token of an SSO sign-in stays in the session row on the server
+  (never in a cookie, a page or a log) and is cleared when the session ends. The sign-out sends the browser to the provider's
+  `end_session_endpoint` with `id_token_hint` and `post_logout_redirect_uri=<public address>/login` (list that address as a
+  post-logout redirect URI at the provider, for Authelia in the client's `post_logout_redirect_uris`), else to
+  `OPENARTIFACT_SSO_LOGOUT_URL`, else it stays local and the sign-in page says the provider's session may still be active.
 - **Who a request is** (`security.access`): the environment token (`admin`), a signed-in browser (`session`), a managed token
   (`managed`) or nobody in open mode (`open`). Only `admin` and `session` manage credentials, secrets, LLM providers and the
   instance's limits, retention and storage; a managed token gets `403` there ([Credentials](credentials.md)).

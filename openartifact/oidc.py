@@ -60,6 +60,7 @@ class Discovery:
     post_auth: (
         bool  # the client secret goes in the body (the provider offers no basic authentication)
     )
+    end_session_endpoint: str | None = None  # where a sign-out ends the provider's own session
 
 
 @dataclass(frozen=True)
@@ -168,7 +169,25 @@ class Oidc:
             str(self._own(document, "jwks_uri")),
             self._own(document, "userinfo_endpoint", required=False),
             "client_secret_basic" not in methods and "client_secret_post" in methods,
+            self._own(document, "end_session_endpoint", required=False),
         )
+
+    async def end_session_endpoint(self) -> str | None:
+        """The provider's sign-out address from its discovery document; ``None`` when it names none or cannot be read."""
+        try:
+            async with httpx.AsyncClient(timeout=REQUEST_TIMEOUT, trust_env=False) as client:
+                return (await self.discover(client)).end_session_endpoint
+        except SsoError:
+            return None
+
+    @staticmethod
+    def logout_url(endpoint: str, id_token_hint: str | None, return_to: str, client_id: str) -> str:
+        """The sign-out address at the provider: only the documented parameters (OpenID Connect RP-Initiated Logout 1.0)."""
+        params = {"post_logout_redirect_uri": return_to, "client_id": client_id}
+        if id_token_hint:
+            params["id_token_hint"] = id_token_hint
+        separator = "&" if "?" in endpoint else "?"
+        return f"{endpoint}{separator}{urlencode(params)}"
 
     # ── step 1: send the browser away ──
 
@@ -205,8 +224,8 @@ class Oidc:
 
     async def finish(
         self, cookie: str | None, state: str | None, code: str | None
-    ) -> tuple[Identity, str]:
-        """The checked identity and the target of the sign-in; :class:`SsoError` when anything is wrong."""
+    ) -> tuple[Identity, str, str]:
+        """The checked identity, the target of the sign-in and the ID token (kept on the server only); :class:`SsoError` when anything is wrong."""
         sealed = self._open(cookie)
         if not state or not hmac.compare_digest(state, str(sealed["s"])):
             raise SsoError(401, "The sign-in does not belong to this browser. Please start again.")
@@ -222,7 +241,7 @@ class Oidc:
             claims = await self._complete(
                 client, found, claims, access if isinstance(access, str) else None
             )
-        return _identity(claims), str(sealed["t"])
+        return _identity(claims), str(sealed["t"]), str(tokens.get("id_token") or "")
 
     async def _exchange(
         self,

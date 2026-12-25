@@ -64,6 +64,8 @@ The column **Allowed** gives the range of a number, so `1 to 65535` includes bot
 | `OPENARTIFACT_ALLOWED_HOSTS` | empty | text | The host names the application answers to, comma separated, for example `oa.example.com, *.example.org`. Empty: with a token every host, without one only loopback names. |
 | `OPENARTIFACT_ALLOW_OPEN_NETWORK` | `false` | true or false | Allows a start without a token on an address that is not loopback. Everybody who reaches the port can then use the application. |
 | `OPENARTIFACT_COOKIE_SECURE` | `auto` | one of auto, true, false | Whether the session cookie is `Secure`. `auto` follows the request; `true` is right behind a proxy that ends TLS. |
+| `OPENARTIFACT_SESSION_COOKIE_PERSISTENT` | `false` | true or false | `false`: a closed browser is signed out (the cookie has no lifetime). `true`: the cookie lasts as long as the session. |
+| `OPENARTIFACT_SSO_LOGOUT_URL` | empty | text | Where a sign-out of an SSO session goes when the provider names no sign-out address of its own. Empty: the sign-out stays local and the sign-in page says so. |
 | `OPENARTIFACT_PUBLIC_URL` | empty | text | The public address of the application (`https://oa.example.org`), when the sign-in cannot take it from the request. |
 | `OPENARTIFACT_SESSION_MAX_DAYS` | `30` | 1 to 365 | The longest a browser session lasts, in days. |
 | `OPENARTIFACT_SESSION_IDLE_MINUTES` | `10080` | 0 to 525600 | How long a session may stay unused, in minutes; 0 means no limit. |

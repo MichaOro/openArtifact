@@ -15,6 +15,7 @@
                        autocomplete="current-password" aria-describedby="signin-error">
                 <p class="field__error" id="signin-error" role="alert" {% if not error %}hidden{% endif %}>{{ error }}</p>
             </div>
+            {% if notice %}<p class="field__hint" role="status">{{ notice }}</p>{% endif %}
             <button type="submit" class="button button--primary">{{ t('login.sign_in') }}</button>
             {% if sso_label %}
             <a class="button button--ghost" href="/login/sso?next={{ next | urlencode }}">{{ sso_label }}</a>
