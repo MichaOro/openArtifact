@@ -28,6 +28,7 @@ from openartifact.version import __version__
 from openartifact.web.assets import install_assets, static_files
 from openartifact.web.catalogue_assets import generate_catalogues
 from openartifact.web.generated import GeneratedFiles
+from openartifact.web.icon_sprite import generate_icon_sprite
 from openartifact.web.i18n_assets import generate_dictionaries
 from openartifact.web.navigation import build_registry
 from openartifact.web.routes import templates as web_templates
@@ -157,6 +158,7 @@ def _assemble(settings: Settings, refuse: dict[str, str]) -> FastAPI:
     generate_dictionaries(generated)
     # the catalogue of the kinds (what is the same for everyone, per language) is made from the kinds activated above (ADR-188)
     setattr(app, "_node_catalogue", generate_catalogues(generated))  # noqa: B010
+    generate_icon_sprite(generated, web_templates.env)
     static_urls = StaticUrls(generated.build(fingerprint(asset_dirs, fallback=__version__)))
     web_templates.env.globals["static_url"] = static_urls
     setattr(app, "_static_urls", static_urls)  # noqa: B010
