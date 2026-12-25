@@ -1,7 +1,7 @@
 """Fingerprinted static files, served before the middleware stack and the route matching (ADR-188).
 
 A request for ``/static/<build>/js/main.js`` used to pay the route matching and every middleware layer of the single event loop, about
-2.5 ms a file; a page names 200 of them. :class:`StaticIndex` reads the static directories once (the files, their ETags, and a gzip of
+2.5 ms a file; a page names 200 of them. :class:`StaticIndex` reads the static directories once (the files, their ETags, and a gzip and a brotli of
 each text file made once), and :class:`FingerprintedStatic` answers from that memory.
 
 It answers only what the index knows, under the current build. The URL is never turned into a file path: it is a key of a dictionary,
@@ -17,10 +17,12 @@ import hashlib
 import mimetypes
 import os
 import re
+import threading
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+import brotli
 from fastapi import FastAPI
 from starlette.types import ASGIApp, Receive, Scope, Send
 
@@ -47,13 +49,13 @@ def is_compressible(media_type: str) -> bool:
     )
 
 
-def accepts_gzip(header: str) -> bool:
-    """Whether an ``Accept-Encoding`` header allows gzip: named (or ``*``) and not with a quality of 0."""
+def _allows(header: str, names: tuple[str, ...]) -> bool:
+    """Whether an ``Accept-Encoding`` header allows a coding: named (or ``*``) and not with a quality of 0."""
     wildcard: bool | None = None
     for part in header.split(","):
         coding, _, params = part.partition(";")
         coding = coding.strip().lower()
-        if coding not in ("gzip", "x-gzip", "*"):
+        if coding not in (*names, "*"):
             continue
         quality = _QUALITY.match(params)
         try:
@@ -67,7 +69,20 @@ def accepts_gzip(header: str) -> bool:
     return bool(wildcard)
 
 
-@dataclass(frozen=True)
+def accepts_gzip(header: str) -> bool:
+    """Whether an ``Accept-Encoding`` header allows gzip: named (or ``*``) and not with a quality of 0."""
+    return _allows(header, ("gzip", "x-gzip"))
+
+
+def accepts_brotli(header: str) -> bool:
+    """Whether an ``Accept-Encoding`` header allows brotli: named (``*`` does not count, a client that names no ``br`` may not read it)
+    and not with a quality of 0."""
+    return any(
+        part.partition(";")[0].strip().lower() == "br" for part in header.split(",")
+    ) and _allows(header, ("br",))
+
+
+@dataclass
 class StaticEntry:
     """One file in memory: its bytes, its gzip when that is smaller, and the headers that go with each."""
 
@@ -75,6 +90,7 @@ class StaticEntry:
     media_type: str
     etag: str
     gzipped: bytes | None = None
+    brotlied: bytes | None = None
 
     @property
     def content_type(self) -> bytes:
@@ -82,9 +98,17 @@ class StaticEntry:
         suffix = "; charset=utf-8" if self.media_type.startswith("text/") else ""
         return f"{self.media_type}{suffix}".encode()
 
-    def etag_for(self, gzipped: bool) -> str:
-        """The ETag of one representation: the gzip has its own, as two bodies of one URL must not share a strong validator."""
-        return self.etag[:-1] + '-gzip"' if gzipped else self.etag
+    def etag_for(self, encoding: str | None) -> str:
+        """The ETag of one representation: each encoding has its own, as two bodies of one URL must not share a strong validator."""
+        return self.etag[:-1] + f'-{encoding}"' if encoding else self.etag
+
+    def choose(self, accept_encoding: str) -> tuple[str | None, bytes]:
+        """The encoding to answer with (``br``, else ``gzip``, else ``None``) and the body in it."""
+        if self.brotlied is not None and accepts_brotli(accept_encoding):
+            return "br", self.brotlied
+        if self.gzipped is not None and accepts_gzip(accept_encoding):
+            return "gzip", self.gzipped
+        return None, self.body
 
 
 class StaticIndex:
@@ -119,6 +143,23 @@ class StaticIndex:
             candidate = gzip.compress(body, compresslevel=9, mtime=0)
             packed = candidate if len(candidate) < len(body) else None
         return StaticEntry(body, media_type, etag, packed)
+
+    def precompress_brotli(self) -> None:
+        """Make the brotli of every entry that has a gzip, at the top quality, the largest file first. It costs seconds (about 6 s for
+        the 420 files of the application on the development host, the gzip at level 9 takes 0.2 s), so the application runs it in a
+        thread (:meth:`start_brotli`) and a file is answered in gzip until its brotli exists. Only a brotli smaller than the gzip is kept."""
+        for entry in sorted(self.entries.values(), key=lambda e: len(e.body), reverse=True):
+            if entry.gzipped is None:
+                continue
+            candidate = brotli.compress(entry.body, quality=11)
+            if len(candidate) < len(entry.gzipped):
+                entry.brotlied = candidate  # one assignment: a request sees the old state or the new, never half
+
+    def start_brotli(self) -> threading.Thread:
+        """Run :meth:`precompress_brotli` in a daemon thread (the library leaves the GIL while it compresses) and return it."""
+        thread = threading.Thread(target=self.precompress_brotli, name="static-brotli", daemon=True)
+        thread.start()
+        return thread
 
     def _read(self, directory: Path) -> None:
         root = directory.resolve()
@@ -157,9 +198,8 @@ class FingerprintedStatic:
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         entry: StaticEntry = scope[SCOPE_KEY]
         headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope["headers"]}
-        packed = entry.gzipped is not None and accepts_gzip(headers.get("accept-encoding", ""))
-        etag = entry.etag_for(packed)
-        body = entry.gzipped if packed and entry.gzipped is not None else entry.body
+        encoding, body = entry.choose(headers.get("accept-encoding", ""))
+        etag = entry.etag_for(encoding)
         answer: list[tuple[bytes, bytes]] = [
             (b"cache-control", IMMUTABLE.encode()),
             (b"etag", etag.encode()),
@@ -174,8 +214,8 @@ class FingerprintedStatic:
             (b"content-type", entry.content_type),
             (b"content-length", str(len(body)).encode()),
         ]
-        if packed:
-            answer.append((b"content-encoding", b"gzip"))
+        if encoding:
+            answer.append((b"content-encoding", encoding.encode()))
         await send({"type": "http.response.start", "status": 200, "headers": answer})
         await send(
             {"type": "http.response.body", "body": b"" if scope["method"] == "HEAD" else body}

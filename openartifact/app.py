@@ -222,7 +222,10 @@ def _assemble(settings: Settings, refuse: dict[str, str]) -> FastAPI:
             HostCheck(FingerprintedStatic(), settings.effective_host_list), settings
         )
         indexed = [] if settings.debug else asset_dirs
-        app.static_first = StaticFirst(StaticIndex(indexed, static_urls.build, generated), guarded)
+        static_index = StaticIndex(indexed, static_urls.build, generated)
+        # brotli takes seconds for all files: made behind the start, a file is answered in gzip until its brotli exists
+        static_index.start_brotli()
+        app.static_first = StaticFirst(static_index, guarded)
 
     return app
 
