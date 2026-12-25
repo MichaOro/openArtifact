@@ -351,7 +351,7 @@
       "name": "app-start-and-contracts", "tier": "core",
       "reason": "start of the application, configuration, event stream, public OpenAPI contract",
       "patterns": [
-        "tests/test_static_fast.py", "tests/test_node_type_catalogue.py",
+        "tests/test_static_fast.py", "tests/test_static_brotli.py", "tests/test_node_type_catalogue.py",
         "tests/test_app.py", "tests/test_health.py", "tests/test_database_config.py",
         "tests/test_database_session.py", "tests/test_events.py", "tests/test_start_check.py"
       ]

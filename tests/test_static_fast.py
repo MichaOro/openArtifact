@@ -76,7 +76,7 @@ def test_the_stored_gzip_is_the_raw_body_on_the_wire(client: TestClient) -> None
 
 def test_a_client_that_refuses_gzip_gets_the_identity_file(client: TestClient) -> None:
     url = url_of(client, "/js/tasks/main.js")
-    for header in ("", "gzip;q=0", "br", "identity"):
+    for header in ("", "gzip;q=0", "identity"):
         answer = client.get(url, headers={"accept-encoding": header})
         assert "content-encoding" not in answer.headers, header
         assert answer.headers["vary"] == "Accept-Encoding", header

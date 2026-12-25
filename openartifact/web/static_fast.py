@@ -1,7 +1,7 @@
 """Fingerprinted static files, served before the middleware stack and the route matching (ADR-188).
 
 A request for ``/static/<build>/js/main.js`` used to pay the route matching and every middleware layer of the single event loop, about
-2.5 ms a file; a page names 200 of them. :class:`StaticIndex` reads the static directories once (the files, their ETags, and a gzip of
+2.5 ms a file; a page names 200 of them. :class:`StaticIndex` reads the static directories once (the files, their ETags, and a gzip and a brotli of
 each text file made once), and :class:`FingerprintedStatic` answers from that memory.
 
 It answers only what the index knows, under the current build. The URL is never turned into a file path: it is a key of a dictionary,
@@ -21,6 +21,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+import brotli
 from fastapi import FastAPI
 from starlette.types import ASGIApp, Receive, Scope, Send
 
@@ -34,6 +35,8 @@ MIN_COMPRESS_BYTES = 256
 _COMPRESSIBLE_TYPES = frozenset(
     {"application/json", "application/javascript", "application/xml", "image/svg+xml"}
 )
+#: Brotli at its highest quality: the files are immutable and compressed once at start, then served for a year.
+BROTLI_QUALITY = 11
 _QUALITY = re.compile(r"^\s*q\s*=\s*([0-9.]+)\s*$")
 
 
@@ -47,13 +50,14 @@ def is_compressible(media_type: str) -> bool:
     )
 
 
-def accepts_gzip(header: str) -> bool:
-    """Whether an ``Accept-Encoding`` header allows gzip: named (or ``*``) and not with a quality of 0."""
+def accepts_encoding(header: str, name: str) -> bool:
+    """Whether an ``Accept-Encoding`` header allows a coding (``br``, ``gzip``): named (or ``*``) and not with a quality of 0."""
+    names = ("gzip", "x-gzip") if name == "gzip" else (name,)
     wildcard: bool | None = None
     for part in header.split(","):
         coding, _, params = part.partition(";")
         coding = coding.strip().lower()
-        if coding not in ("gzip", "x-gzip", "*"):
+        if coding not in (*names, "*"):
             continue
         quality = _QUALITY.match(params)
         try:
@@ -67,6 +71,11 @@ def accepts_gzip(header: str) -> bool:
     return bool(wildcard)
 
 
+def accepts_gzip(header: str) -> bool:
+    """Whether an ``Accept-Encoding`` header allows gzip: named (or ``*``) and not with a quality of 0."""
+    return accepts_encoding(header, "gzip")
+
+
 @dataclass(frozen=True)
 class StaticEntry:
     """One file in memory: its bytes, its gzip when that is smaller, and the headers that go with each."""
@@ -75,6 +84,7 @@ class StaticEntry:
     media_type: str
     etag: str
     gzipped: bytes | None = None
+    brotlied: bytes | None = None
 
     @property
     def content_type(self) -> bytes:
@@ -82,9 +92,18 @@ class StaticEntry:
         suffix = "; charset=utf-8" if self.media_type.startswith("text/") else ""
         return f"{self.media_type}{suffix}".encode()
 
-    def etag_for(self, gzipped: bool) -> str:
-        """The ETag of one representation: the gzip has its own, as two bodies of one URL must not share a strong validator."""
-        return self.etag[:-1] + '-gzip"' if gzipped else self.etag
+    def etag_for(self, coding: str | None) -> str:
+        """The ETag of one representation (``gzip``, ``br`` or ``None`` for the file as it is): each has its own, as two bodies of
+        one URL must not share a strong validator."""
+        return self.etag[:-1] + f'-{coding}"' if coding else self.etag
+
+    def choose(self, accept_encoding: str) -> tuple[str | None, bytes]:
+        """The coding and the bytes for a request: brotli when it is stored and allowed, else gzip, else the file as it is."""
+        if self.brotlied is not None and accepts_encoding(accept_encoding, "br"):
+            return "br", self.brotlied
+        if self.gzipped is not None and accepts_gzip(accept_encoding):
+            return "gzip", self.gzipped
+        return None, self.body
 
 
 class StaticIndex:
@@ -112,13 +131,18 @@ class StaticIndex:
 
     @staticmethod
     def _entry(body: bytes, media_type: str) -> StaticEntry:
-        """The entry of one file: its ETag and, for a text file, the gzip made once when it is smaller."""
+        """The entry of one file: its ETag and, for a text file, the gzip and the brotli made once, each kept when it is smaller
+        than the best one before it (brotli is stored only when it beats the gzip, so the choice never sends more bytes)."""
         etag = '"' + hashlib.sha256(body).hexdigest()[:20] + '"'
         packed: bytes | None = None
+        smaller: bytes | None = None
         if is_compressible(media_type) and len(body) >= MIN_COMPRESS_BYTES:
             candidate = gzip.compress(body, compresslevel=9, mtime=0)
             packed = candidate if len(candidate) < len(body) else None
-        return StaticEntry(body, media_type, etag, packed)
+            best = len(packed) if packed is not None else len(body)
+            small = brotli.compress(body, quality=BROTLI_QUALITY, mode=brotli.MODE_TEXT)
+            smaller = small if len(small) < best else None
+        return StaticEntry(body, media_type, etag, packed, smaller)
 
     def _read(self, directory: Path) -> None:
         root = directory.resolve()
@@ -157,14 +181,13 @@ class FingerprintedStatic:
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         entry: StaticEntry = scope[SCOPE_KEY]
         headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope["headers"]}
-        packed = entry.gzipped is not None and accepts_gzip(headers.get("accept-encoding", ""))
-        etag = entry.etag_for(packed)
-        body = entry.gzipped if packed and entry.gzipped is not None else entry.body
+        coding, body = entry.choose(headers.get("accept-encoding", ""))
+        etag = entry.etag_for(coding)
         answer: list[tuple[bytes, bytes]] = [
             (b"cache-control", IMMUTABLE.encode()),
             (b"etag", etag.encode()),
         ]
-        if entry.gzipped is not None:
+        if entry.gzipped is not None or entry.brotlied is not None:
             answer.append((b"vary", b"Accept-Encoding"))
         if _none_match(headers.get("if-none-match", ""), etag) and "if-none-match" in headers:
             await send({"type": "http.response.start", "status": 304, "headers": answer})
@@ -174,8 +197,8 @@ class FingerprintedStatic:
             (b"content-type", entry.content_type),
             (b"content-length", str(len(body)).encode()),
         ]
-        if packed:
-            answer.append((b"content-encoding", b"gzip"))
+        if coding:
+            answer.append((b"content-encoding", coding.encode()))
         await send({"type": "http.response.start", "status": 200, "headers": answer})
         await send(
             {"type": "http.response.body", "body": b"" if scope["method"] == "HEAD" else body}
