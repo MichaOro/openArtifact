@@ -301,7 +301,7 @@ def test_a_period_that_ends_before_it_starts_is_refused(client: TestClient) -> N
     assert reply.status_code == 422 and "archived_since" in reply.text
 
 
-# ── the search: what the archive found in the browser before (archive-model.js) ──
+# ── the search: what the archive found in the browser before ──
 
 
 def test_the_search_finds_by_number_title_and_text_as_the_archive_did(

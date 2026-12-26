@@ -1,9 +1,7 @@
 /* The pure parts of the archive view (ADR-071, ADR-180): the filters and orders of its list bar, the query for the server, its part of
  * the page's address, and the rows of the Context tab. No document access: tests/js/archive-model.test.mjs.
  *
- * The archive is filtered, searched, ordered and paged on the server (`GET /api/tasks?archived=only`, card #586). The search and the
- * orders it had in the browser (`SORTS`, `searchText`, `archiveMatches`, `archiveRank` below) are what the server does now
- * (`openartifact/tasks/listing.py`); they wait in the quarantine. */
+ * The archive is filtered, searched, ordered and paged on the server (`GET /api/tasks?archived=only`, `openartifact/tasks/listing.py`). */
 import { t } from "../i18n.js";
 
 /** The names of the archive's list in the page's address start with this (the board's search has `q`): `?view=archive&archive.q=…`. */
@@ -119,38 +117,6 @@ export function archiveAddress(search, on) {
   }
   const text = p.toString();
   return text ? `?${text}` : "";
-}
-
-/** The orders: by the time a card came into the archive (the default, newest first) and by title. */
-export const SORTS = [
-  { key: "archived", label: () => t("archive.sort_newest"), compare: (a, b) => time(b) - time(a) || a.number - b.number },
-  { key: "archived_asc", label: () => t("archive.sort_oldest"), compare: (a, b) => time(a) - time(b) || a.number - b.number },
-  { key: "title", label: () => t("archive.sort_title"), compare: (a, b) => a.title.localeCompare(b.title) || a.number - b.number },
-  { key: "title_desc", label: () => t("archive.sort_title_desc"), compare: (a, b) => b.title.localeCompare(a.title) || a.number - b.number },
-];
-
-const time = (task) => new Date(task.archived_at ?? 0).getTime();
-
-/** What the search looks at: number, title and the first words of the text. */
-export const searchText = (task) => `#${task.number} ${task.title} ${task.preview ?? task.body ?? ""}`;
-
-/**
- * Whether an archived card stays for a typed query. `#123` is a number search: only the card with exactly that number stays, a
- * card that merely mentions "#123" in its text does not. Plain digits (`123`) are the card with that number and the cards whose TITLE contains the digits (the
- * same rule as the board search, ADR-091), never the text. Words read the number, title and text as before.
- */
-export function archiveMatches(task, query) {
-  const typed = String(query ?? "").trim();
-  const hashed = /^#(\d+)$/.exec(typed);
-  if (hashed) return task.number === Number(hashed[1]);
-  if (/^\d+$/.test(typed)) return task.number === Number(typed) || String(task.title ?? "").includes(typed);
-  return !typed || searchText(task).toLowerCase().includes(typed.toLowerCase());
-}
-
-/** The place of a card in the result: 0 for the card whose number is the typed digits (`272`), 1 for all others. Lower comes first. */
-export function archiveRank(task, query) {
-  const typed = String(query ?? "").trim();
-  return /^\d+$/.test(typed) && task.number === Number(typed) ? 0 : 1;
 }
 
 /** The text of a field value as the Context tab says it (booleans in words, nothing as null). */

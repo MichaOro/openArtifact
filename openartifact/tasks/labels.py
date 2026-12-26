@@ -207,21 +207,6 @@ async def apply_effects(
     return added, removed
 
 
-async def tasks_with_all(session: AsyncSession, label_ids: list[str]) -> set[str]:
-    """The ids of the cards that carry every one of ``label_ids`` (an empty list: the empty set; the caller does not ask without a label)."""
-    holders: set[str] | None = None
-    for label_id in label_ids:
-        rows = set(
-            (
-                await session.scalars(
-                    select(TaskLabel.task_id).where(TaskLabel.label_id == label_id)
-                )
-            ).all()
-        )
-        holders = rows if holders is None else holders & rows
-    return holders or set()
-
-
 def _walk(group: Any) -> Iterable[Any]:
     for item in group.items:
         if item.type == "group":
