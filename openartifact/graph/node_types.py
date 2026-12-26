@@ -658,6 +658,7 @@ class NodeType:
         produces_files: bool = False,
         result_files: tuple[str, ...] = (),
         config_texts: bool = False,
+        runs_shell_command: bool = False,
         former_settings: tuple[str, ...] = (),
         former_replaced_by: str | None = None,
         timed: bool = False,
@@ -687,6 +688,8 @@ class NodeType:
         self.result_files = result_files
         #: Its texts configure a call or a script: the publication check looks for assigned secrets in them too (ADR-101).
         self.config_texts = config_texts
+        #: The switch of Execute Command covers it (ADR-075).
+        self.runs_shell_command = runs_shell_command
         #: Settings of an earlier version the kind no longer has (ADR-117): kept when stored, refused when written, cleared by ``null``.
         self.former_settings = former_settings
         #: The setting whose writing clears the former ones (the If node's ``conditions``, card #450).
@@ -1104,6 +1107,7 @@ def build(manifest: NodeManifest, shared: dict[str, dict[str, Any]], groups: lis
         produces_files=manifest.produces_files,
         result_files=tuple(value_path(e) for e in manifest.result_files),
         config_texts=manifest.config_texts,
+        runs_shell_command=manifest.runs_shell_command,
         former_settings=tuple(manifest.former_settings),
         former_replaced_by=manifest.former_replaced_by,
         timed=manifest.timed,

@@ -33,9 +33,6 @@ from openartifact.graph.localize import localize
 from openartifact.graph.node_types import NODE_TYPES
 from openartifact.ui import layout as ui_layout
 
-#: The kinds that run text as a child process of the application: the node and the tool of an agent.
-EXECUTE_COMMAND_KINDS = frozenset({"code", "code_tool"})
-
 _KINDS = TypeAdapter(list[NodeTypeRead])
 
 
@@ -73,7 +70,9 @@ def unavailable_kinds(settings: Settings) -> dict[str, str]:
     its own and needs the runner."""
     found: dict[str, str] = {}
     if not settings.code_nodes_enabled:
-        found.update({kind: CODE_DISABLED_REASON for kind in EXECUTE_COMMAND_KINDS})
+        found.update(
+            {str(k): CODE_DISABLED_REASON for k, t in NODE_TYPES.items() if t.runs_shell_command}
+        )
     if not settings.code_scripts_enabled:
         found["script"] = SCRIPTS_DISABLED_REASON
     elif settings.code_runtime != "sandbox":

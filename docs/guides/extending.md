@@ -279,6 +279,8 @@ or one that is a literal); its glyph is `ui.icon` (an icon of `icons.html`). Thr
 - `config_texts: true`: the texts of the node are the configuration of a call or a script (headers, URL, body, a command): the check before a
   publication also looks for a bearer line or a `password=` assignment in them (ADR-101). Without it only a stored value and the known token shapes are
   looked for.
+- `runs_shell_command: true`: the node runs a shell command as a child process of the application. The switch of Execute Command (ADR-075)
+  covers it: while the switch is off, the editor shows the kind as unavailable with the reason.
 - `timed: true`: the flow panel of an execution shows how long a step of this kind took. `ui.step_icon` overrides the
   glyph of its step in the history when it should differ from the card's.
 
