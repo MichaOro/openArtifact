@@ -66,7 +66,7 @@ def stored_utc(moment: datetime) -> datetime:
 
 
 def matches_search(query: str, number: int | None, title: str, texts: Iterable[str]) -> bool:
-    """Whether a card stays for a typed search, as the archive's search always did it in the browser (``archive-model.js``):
+    """Whether a card stays for a typed search, as the archive's search always did it in the browser:
 
     - ``#123`` is the card with exactly that number (a card that only mentions "#123" in its text does not stay);
     - plain digits (``123``) are the card with that number and the cards whose TITLE contains the digits (the board's rule, ADR-091), never
