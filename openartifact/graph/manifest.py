@@ -533,6 +533,9 @@ class NodeManifest(_Strict):
     #: The texts of the node are the configuration of a call or a script (a header, a URL, a body, a command): the publication check also looks for a
     #: bearer line or a ``password=`` assignment in them (ADR-101). Read by ``graph/preflight.py``; not part of the description the API gives.
     config_texts: bool = False
+    #: The kind runs a shell command as a child process of the application, so the switch of Execute Command (ADR-075) covers it: it is unavailable
+    #: while the switch is off. Read by ``api/node_type_catalogue.py``; not part of the description the API gives.
+    runs_shell_command: bool = False
     #: Settings an earlier version of the kind had and the kind no longer has (ADR-117). A node stored with a value keeps it, visible to the check and
     #: the run (which refuse it), and it cannot be written again; sending ``null`` clears it. They are not settings: the editor does not draw them.
     former_settings: list[str] = Field(default_factory=list)

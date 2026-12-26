@@ -12,9 +12,10 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from openartifact.api.node_type_catalogue import catalogue_file
+from openartifact.api.node_type_catalogue import catalogue_file, unavailable_kinds
 from openartifact.app import _create_app
 from openartifact.config import Settings
+from openartifact.engine.executors import CODE_DISABLED_REASON
 from openartifact.engine.limits import RunLimitsWrite
 from openartifact.graph.node_types import NODE_TYPES
 
@@ -194,3 +195,11 @@ def test_a_catalogue_under_another_build_is_the_current_file_never_stored(
     assert old.status_code == 200 and old.content == current.content
     assert old.headers["cache-control"] == "no-store"
     assert client.get("/static/v000000000000/catalogue/node-types.xx.json").status_code == 404
+
+
+def test_the_switch_of_execute_command_covers_the_node_and_the_tool_of_an_agent() -> None:
+    found = unavailable_kinds(Settings(code_nodes_enabled=False))
+    assert {k for k, reason in found.items() if reason == CODE_DISABLED_REASON} == {
+        "code",
+        "code_tool",
+    }

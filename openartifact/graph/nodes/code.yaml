@@ -4,6 +4,7 @@ label: Execute Command
 behaviour: flow
 produces_result: true
 config_texts: true
+runs_shell_command: true
 timed: true
 result_fields:
 - path: output
