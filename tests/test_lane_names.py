@@ -216,8 +216,14 @@ def test_the_web_page_never_shows_a_lane_id(api: TestClient) -> None:
     lanes = _board(api)
     page = api.get("/", headers={"Accept": "text/html"})
     assert page.status_code == 200
+    shown = re.sub(  # the answers that come with the page (ADR-190) are data for http.js, a browser draws none of it
+        r'<script type="application/json" data-first-get="[^"]*">.*?</script>',
+        " ",
+        page.text,
+        flags=re.S,
+    )
     visible = re.sub(
-        r"<[^>]*>", " ", page.text
+        r"<[^>]*>", " ", shown
     )  # what is left when the markup, with its attributes, is gone
     for lane in lanes.values():
         assert f'data-lane="{lane["id"]}"' in page.text
