@@ -59,10 +59,12 @@ def public_entries(language: str) -> list[dict[str, Any]]:
 
 
 def catalogue_file(language: str) -> bytes:
-    """The catalogue of one language as compact, stable JSON (keys sorted, UTF-8): the same bytes for the same manifests and texts."""
-    return json.dumps(
-        public_entries(language), ensure_ascii=False, sort_keys=True, separators=(",", ":")
-    ).encode("utf-8")
+    """The catalogue of one language as compact UTF-8 JSON: the same bytes for the same manifests and texts. The keys keep the order of the
+    manifests, as in ``GET /api/node-types``: it is the order of a choice the page offers (the value types of a condition, the first of which a
+    new condition takes), so they are not sorted."""
+    return json.dumps(public_entries(language), ensure_ascii=False, separators=(",", ":")).encode(
+        "utf-8"
+    )
 
 
 def unavailable_kinds(settings: Settings) -> dict[str, str]:

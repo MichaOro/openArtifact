@@ -261,7 +261,8 @@ def test_a_failure_of_the_run_limits_reader_leaves_the_banner_when_its_retry_suc
             route.continue_()
 
     page.route(re.compile(r".*/api/settings/run-limits$"), answer)
-    page.goto(f"{without_database_section}/settings/personal")
+    # the run limits are read when their tab is first shown (ADR-190): the address names it
+    page.goto(f"{without_database_section}/settings/personal#execution")
     banner = page.locator("[data-alert]")
     expect(banner).to_contain_text("The run limits could not be loaded")
     failing["on"] = False
@@ -323,7 +324,8 @@ def test_a_storage_failure_does_not_take_the_banner_from_another_reader_that_sti
 
     page.route(STORAGE, on_storage)
     page.route(re.compile(r".*/api/settings/run-limits$"), on_limits)
-    page.goto(f"{without_database_section}/settings/personal")
+    # the run limits are read when their tab is first shown (ADR-190): the address names it
+    page.goto(f"{without_database_section}/settings/personal#execution")
     banner = page.locator("[data-alert]")
     expect(banner).to_contain_text("The run limits could not be loaded")
     with page.expect_response(STORAGE) as failed:

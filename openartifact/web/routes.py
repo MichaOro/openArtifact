@@ -48,7 +48,7 @@ from openartifact.ui.regions import settings as settings_regions
 from openartifact.version import __version__ as APP_VERSION  # noqa: N812
 from openartifact.web import navigation
 from openartifact.web.first_data import context_processor as first_data_context
-from openartifact.web.first_data import first_data
+from openartifact.web.first_data import first_data, json_in_order
 from openartifact.web.shell_state import context_processor as shell_state_context
 from openartifact.web.shell_state import load_shell_state
 from openartifact.web.static import ModuleGraph, StaticUrls
@@ -130,6 +130,7 @@ templates = Jinja2Templates(
     ],
 )
 install_i18n(templates)
+templates.env.filters["json_in_order"] = json_in_order
 templates.env.globals["static_url"] = StaticUrls(
     ""
 )  # replaced by the application with the build of its static files

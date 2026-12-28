@@ -12,19 +12,22 @@ Each block is the answer of its own route, made by the same function (``read_per
 cards, the runs, the guards themselves) stay requests.
 
 Safety: a block is written only for a request that is allowed to read the routes itself (a signed-in browser, the operator's token, or open mode:
-``is_operator``; a managed token gets none), the page is ``no-store`` (ADR-194; a test asserts it), ``tojson`` writes the JSON safe for a script
+``is_operator``; a managed token gets none), the page is ``no-store`` (ADR-194; a test asserts it), ``json_in_order`` writes the JSON safe for a script
 element (``<``, ``>``, ``&``, ``'``, U+2028 and U+2029 escaped) and there is no secret value in any of these answers. A block that cannot be read
 is left out, and the page asks for it as it always did.
 """
 
 from __future__ import annotations
 
+import json
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
 from fastapi import Request
+from jinja2.utils import htmlsafe_json_dumps
+from markupsafe import Markup
 from pydantic import TypeAdapter
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -51,6 +54,12 @@ from openartifact.tasks.schemas import (
 from openartifact.tasks.service import ArtifactService
 
 logger = logging.getLogger(__name__)
+
+
+def json_in_order(value: Any) -> Markup:
+    """``tojson`` without the sorting of keys (the template filter of the blocks). The keys keep the order of the route's answer: the page compares a
+    block with a later answer as text, and takes the order of a choice it offers from it."""
+    return htmlsafe_json_dumps(value, dumps=json.dumps)
 
 
 @dataclass(frozen=True)

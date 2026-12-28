@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from openartifact.api.node_type_catalogue import catalogue_file, unavailable_kinds
+from openartifact.api.node_type_catalogue import catalogue_file, public_entries, unavailable_kinds
 from openartifact.app import _create_app
 from openartifact.config import Settings
 from openartifact.engine.executors import CODE_DISABLED_REASON
@@ -203,3 +203,12 @@ def test_the_switch_of_execute_command_covers_the_node_and_the_tool_of_an_agent(
         "code",
         "code_tool",
     }
+
+
+def test_the_catalogue_keeps_the_order_of_the_choices_as_the_api_answers_them() -> None:
+    # the order of the value types is the order of the list the page offers, and a new condition takes the first one
+    entries = json.loads(catalogue_file("en"))
+    conditions = [e for e in entries if "value_types" in json.dumps(e)]
+    assert conditions
+    for entry, expected in zip(entries, public_entries("en"), strict=True):
+        assert json.dumps(entry) == json.dumps(expected)

@@ -2,16 +2,16 @@
  "pages": {
   "/": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "d66315bd82b150f2bdf627e5d9df93d05225f50bf256cc56c3ec5377324dd94b",
+   "sha256": "390890e8f221f00001d4468ff6b5584c06aae4452ed4fdd0b7b0558c9de0c6ad",
    "status": 200
   },
   "/ [de]": {
-   "sha256": "6132ec1444c6edde3a9da769f5ba6dc2e1d5dc9a2e1460c2f8a4cf3a478d21f7",
+   "sha256": "9b64b044e838609fcb7043b857a26e346dfda433a4f5cbc7a220396de9f0c331",
    "status": 200
   },
   "/actions": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "dbb3cd40a9e43362a6a34352e0f753c649e2fbd0e928e8dee0ce47faa1eacaa2",
+   "sha256": "791f4dd012eb7cf495e867a4f66615ead488ba9695d08785cc67caac002ded3f",
    "status": 200
   },
   "/actions/x": {
@@ -46,7 +46,7 @@
   },
   "/guards": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "5d1482b6e3a4d60d46c3233cb14ccffe59a6b0334a67da6513c95ac761afb08d",
+   "sha256": "4827e1f72244fe9d8436058d39550d00004ca2d5dcb6b9fbb1c5be9c6dbf6a1c",
    "status": 200
   },
   "/login": {
@@ -56,11 +56,11 @@
   },
   "/pipelines": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "978b66bb1f1cd1a3514b0809258503c5f77d5499b6c26322f4bb267c68181f4d",
+   "sha256": "3ed622d4e4dba1fc677dc4273365236c9b3b82973b9a66e9038272dbcbf9fd75",
    "status": 200
   },
   "/pipelines [de]": {
-   "sha256": "3f12025da45276f7dae65221944bb9001ba1192795f1827139cd17ee28f63d66",
+   "sha256": "072a9f32c1837efdcea821e28ceb1e5ac6627bc8faa677b8a9f1c0472ebc692a",
    "status": 200
   },
   "/pipelines/x": {
@@ -75,11 +75,11 @@
   },
   "/settings/personal": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "d84cdc383e0763616d3cd8a72c3086d1919b3f481686d6b4efaf88deb4d59a9a",
+   "sha256": "00bc6c49c064ab78122810c8c6e3206c5adbd9dedf3929dc211b0b522a3b38b4",
    "status": 200
   },
   "/settings/personal [de]": {
-   "sha256": "20fb032d2abdfb06569b332cefdf5151fe66276fa4b05fa8efeeaab34d1c928b",
+   "sha256": "438418ccbf231ae37c7cf330b0be7574bcc146db7c322a5fb455f025fd9ed439",
    "status": 200
   },
   "/settings/providers": {

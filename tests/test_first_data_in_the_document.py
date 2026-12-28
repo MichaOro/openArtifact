@@ -74,6 +74,14 @@ def test_each_block_equals_the_answer_of_its_own_route(api: TestClient, page: st
         assert value == answer.json(), url
 
 
+@pytest.mark.parametrize("page", sorted(CARRYING))
+def test_each_block_keeps_the_order_of_the_keys_of_its_route(api: TestClient, page: str) -> None:
+    # the page compares a block with a later answer of the route as text: another order reads as a change (the board drew every card again)
+    _fill(api)
+    for url, value in blocks(api.get(CARRYING[page]).text).items():
+        assert json.dumps(value) == json.dumps(api.get(url).json()), url
+
+
 def test_the_blocks_are_not_empty_answers(api: TestClient) -> None:
     """The parity above would also hold for blocks that are all empty: the filled data is in them."""
     _fill(api)
