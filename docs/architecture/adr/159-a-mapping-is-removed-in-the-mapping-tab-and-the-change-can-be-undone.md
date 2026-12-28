@@ -58,3 +58,15 @@ After the last reference of a line went, the line and its selection are gone and
 ## Update (2026-12-08): a mapping can be made
 
 [ADR-160](160-a-mapping-is-made-in-the-mapping-tab-with-an-anchor-a-drag-and-a-picker.md) adds making a mapping in the Mapping tab (an anchor, a drag, a picker). The history, Undo and Redo, the notice and the save path of this ADR carry it unchanged: a creation is one entry with one patch. The list under "Not built" shrinks by creating a mapping, the anchors and the picker.
+
+## Update (2026-12-20): a step waits for every write of a setting that is on its way
+
+"The node window" above says only that text typed in a field and not left yet is saved before a mapping change is written (`flushDirty`). The rule built is broader:
+
+- **A step reads a setting only when no write of a setting is on its way, whoever sent it.** The steps of the Mapping tab are Remove, Edit, Create, Undo and Redo (`removeReference`, `editReference`, `createReference` and `step` of `MappingEdit`). Each begins with `flushDirty` (`persist-policy.js`), which saves the fields with unsaved text and then waits until nothing is on its way: the saves of a text field, the saves of a control that saves at once, a step of the Mapping tab, and a write that began while it waited. What the step reads after that is what the server kept; the history's check of "the setting still holds what the patch expects" no longer meets a value that a write on its way is about to replace.
+- **What counts as a write on its way.** The editor's one save path of a setting, `Editor.#saveSetting`, tracks its write with `trackSave`: from the moment the request is sent until the node object the page holds has the answer, or the refusal is known. What it does after that (drawing the canvas, reloading the graph) is not tracked, because that may itself wait for the writes on their way and would then wait for itself.
+- **Steps take effect in the order they were asked for.** `MappingEdit.#inOrder` starts a step when the step asked for before it has finished, whether that one succeeded or failed, so a step never reads what the one before it is still writing.
+- **Consequence: a write that is never answered keeps the steps waiting.** A request that gets neither an answer nor a refusal stays in the tracked set, `flushDirty` does not return, and every later step of the Mapping tab (and the step after it, in order) waits behind it; nothing in these steps gives up on its own. The editor's other functions are not held by this.
+
+The save path, the history, the notice and the keys are otherwise as written above.
+

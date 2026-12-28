@@ -23,6 +23,9 @@ export const agentUses = (id) => request(`${agent(id)}/uses`);
 /** The prompts as they would be sent; no request goes to a model. */
 export const previewAgent = (id, body) => send("POST", `${agent(id)}/preview`, body);
 
+/** The providers as rows: no model tables, only `model_count` and `enabled_model_count` (the models of one come from `getProvider`). */
+export const listProviderSummary = () => request("/api/providers?view=summary");
+export const getProvider = (id) => request(provider(id));
 export const listProviders = () => request("/api/providers");
 export const testProvider = (data) => send("POST", "/api/providers/test", data);
 export const createProvider = (data) => send("POST", "/api/providers", data);

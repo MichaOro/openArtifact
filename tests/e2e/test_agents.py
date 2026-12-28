@@ -1573,3 +1573,106 @@ def test_a_column_of_another_distribution_is_on_the_agents_list_and_its_finding_
         assert problems == []
     finally:
         next(server, None)
+
+
+# ── the providers as rows: the model tables are read when a page needs them ──
+
+
+def _provider_requests(page: Page) -> list[str]:
+    """The paths (with the query) of the requests to ``/api/providers`` the page sends from now on."""
+    paths: list[str] = []
+
+    def record(request: Any) -> None:
+        path = request.url.split(request.url.split("/api/")[0], 1)[1]
+        if path.startswith("/api/providers"):
+            paths.append(path)
+
+    page.on("request", record)
+    return paths
+
+
+def _second_provider(api: httpx.Client, llm: FakeLlm) -> dict[str, Any]:
+    body = {
+        "kind": "openai_compatible",
+        "name": "Other",
+        "base_url": llm.url(),
+        "secret_name": "LLM_KEY",
+        "allow_http": True,
+        "default_model": "large",
+    }
+    response = api.post("/api/providers", json=body)
+    assert response.status_code == 201, response.text
+    for model in response.json()["models"]:  # both are on, the first provider's only one
+        api.patch(
+            f"/api/providers/{response.json()['id']}/models/{model['id']}", json={"enabled": True}
+        ).raise_for_status()
+    return response.json()  # type: ignore[no-any-return]
+
+
+def test_the_providers_page_reads_the_rows_first_and_a_model_table_when_its_row_is_opened(
+    signed_in: Page, agents_url: str, api: httpx.Client, llm: FakeLlm
+) -> None:
+    provider = _provider(api, llm)
+    _second_provider(api, llm)
+    page = signed_in
+    requested = _provider_requests(page)
+    page.goto(f"{agents_url}/settings/providers")
+    cards = page.locator(".ag-provider")
+    expect(cards).to_have_count(2)
+    expect(cards.first.locator(".ag-models > summary")).to_have_text("Models: 1 of 2 switched on")
+    expect(cards.nth(1).locator(".ag-models > summary")).to_have_text("Models: 2 of 2 switched on")
+    assert requested == ["/api/providers?view=summary"]  # no table was read for the first paint
+    local = page.locator(f'.ag-provider[data-provider-id="{provider["id"]}"]')
+    local.locator(".ag-models > summary").click()
+    expect(local.locator(".ag-model")).to_have_count(2)
+    assert requested == ["/api/providers?view=summary", f"/api/providers/{provider['id']}"]
+    local.get_by_label("Use model large").check()  # the row stays open and shows the change
+    expect(local.locator(".ag-models > summary")).to_have_text("Models: 2 of 2 switched on")
+    expect(local.locator(".ag-model")).to_have_count(2)
+    expect(local.locator(".ag-models")).to_have_attribute("open", "")
+
+
+def test_the_agents_list_reads_the_provider_names_from_the_rows(
+    signed_in: Page, agents_url: str, api: httpx.Client, llm: FakeLlm
+) -> None:
+    provider = _provider(api, llm)
+    _agent(api, provider_id=provider["id"], model="small")
+    page = signed_in
+    requested = _provider_requests(page)
+    page.goto(f"{agents_url}/agents")
+    card = page.locator(".mg-card", has_text="Triage")
+    expect(card).to_contain_text("Local · small")
+    assert requested == ["/api/providers?view=summary"]
+
+
+def test_the_agent_editor_reads_the_rows_and_the_models_of_its_own_provider_then_the_models_of_one_it_picks(
+    signed_in: Page, agents_url: str, api: httpx.Client, llm: FakeLlm
+) -> None:
+    provider = _provider(api, llm)
+    other = _second_provider(api, llm)
+    agent = api.post(
+        "/api/agents",
+        json={
+            "name": "Own",
+            "draft": {"user_prompt": "Hi", "provider_id": provider["id"], "model": "small"},
+        },
+    ).json()
+    page = signed_in
+    requested = _provider_requests(page)
+    page.goto(f"{agents_url}/agents/{agent['id']}")
+    editor = page.locator("[data-agent-editor]")
+    _tab(editor, "Runtime & Limits")
+    model = editor.locator('[data-settings="model"]')
+    expect(model.get_by_label("Model", exact=True)).to_have_value("small")
+    expect(model.get_by_label("Model", exact=True).locator("option")).to_have_text(
+        ["Default of the provider (small)", "small"]
+    )
+    assert sorted(requested) == sorted(
+        ["/api/providers?view=summary", f"/api/providers/{provider['id']}"]
+    )
+    model.get_by_label("Provider", exact=True).select_option(other["id"])
+    expect(model.get_by_label("Model", exact=True).locator("option")).to_have_text(
+        ["Default of the provider (large)", "large", "small"]
+    )
+    assert requested.count(f"/api/providers/{other['id']}") == 1
+    assert "/api/providers" not in requested  # the full list is never read

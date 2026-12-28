@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-054](054-node-kinds-as-yaml-manifests.md) (texts of the manifests may be overridden per language)  
-**Amended by:** [ADR-190](190-pages-load-by-priority-from-a-server-rendered-manifest.md) (the dictionary no longer travels inline with every page)  
+**Amended by:** [ADR-190](190-pages-load-by-priority-from-a-server-rendered-manifest.md) (the dictionary no longer travels inline with every page; it is a deferred classic script in the head, and no module waits for it at its top level, see its addendum)  
 **Implemented in:** `openartifact/i18n/` (`__init__.py`: `t`, `plural`, `languages`, `language_of`; `web.py`: language of a request, template globals, the dictionary block; `locales/en.json`, `locales/de.json`), `graph/localize.py`, `api/graphs.py` (`GET /api/node-types`), `web/routes.py`, all templates, `static/js/i18n.js` and every script that shows text, `static/js/main.js` (the switcher), `tools/check_i18n.py`; tests `tests/test_i18n.py`, `tests/js/i18n.test.mjs`, `tests/e2e/test_i18n.py`  
 **Affected chapters:** guide [languages](../../guides/i18n.md), [extending](../../guides/extending.md), [API reference](../../guides/api-reference.md); arc42 [05.03](../arc42/05-building-block-view/05.03-backend-components.md), [05.04](../arc42/05-building-block-view/05.04-frontend-components.md)
 
@@ -46,3 +46,7 @@ later) to be maintainable in one place, without a build step and without breakin
   shared words (`common.`) may need a second key when another language needs a different word in a context.
 - Not done: right-to-left layout, locale-aware number and date formats beyond the browser's own (`toLocaleString`), a
   per-user default (no accounts yet).
+
+## 4. Addendum: how the dictionary reaches the browser today
+
+The inline data block of section 2 is now only the language, the languages and the URL of the dictionary (`<script type="application/json" id="i18n">`). The texts are one generated script per language, `/static/<build>/i18n/<lang>.js`, cached for ever, which the page head names with `defer` before the module scripts; it sets one property of `globalThis` that only `static/js/i18n.js` reads, so `t` stays synchronous and the texts are there before any module runs. `i18n.js` and no other module that is imported by another waits at its top level: Safari 15 to 26 runs the importers of such a module out of order (WebKit bug 242740, https://bugs.webkit.org/show_bug.cgi?id=242740). The reasons, the cost and the tests are in the addendum of [ADR-190](190-pages-load-by-priority-from-a-server-rendered-manifest.md).

@@ -78,6 +78,20 @@ class MissedSeenRead(BaseModel):
     forgotten: int
 
 
+async def missed_for(card_watch: Any, person: str) -> MissedRead:
+    """The answer of ``GET /api/notifications/missed``, also what the first HTML of a page carries (``web/shell_state.py``)."""
+    cards = await card_watch.missed(person)
+    return MissedRead(
+        total=sum(card.count for card in cards),
+        cards=[
+            MissedCardRead(
+                number=card.number, count=card.count, types=card.types, last_at=card.last_at
+            )
+            for card in cards
+        ],
+    )
+
+
 class NotificationRead(BaseModel):
     """What was sent: the event's data."""
 
@@ -126,19 +140,7 @@ def build_notifications_router(
         responses=errors(403),
     )
     async def get_missed(request: Request, person: PersonDep) -> MissedRead:
-        cards = await request.app.state.card_watch.missed(person)
-        return MissedRead(
-            total=sum(card.count for card in cards),
-            cards=[
-                MissedCardRead(
-                    number=card.number,
-                    count=card.count,
-                    types=card.types,
-                    last_at=card.last_at,
-                )
-                for card in cards
-            ],
-        )
+        return await missed_for(request.app.state.card_watch, person)
 
     @router.post(
         "/missed/seen",

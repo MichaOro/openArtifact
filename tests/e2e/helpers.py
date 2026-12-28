@@ -8,7 +8,7 @@ from collections.abc import Callable
 from typing import Any
 
 import httpx
-from playwright.sync_api import Locator, Page, expect
+from playwright.sync_api import Locator, Page, Route, expect
 
 from tests.helpers import (
     build_definition,
@@ -69,6 +69,96 @@ def drag(page: Page, source: Locator, target: Locator, steps: int = 10) -> None:
     page.mouse.down()
     page.mouse.move(tx, ty, steps=steps)
     page.mouse.up()
+
+
+#: The classic scripts that run before the first paint on every page (theme.js, nav-section.js, assistant/early.js): they are the first paint's, not held.
+BEFORE_PAINT = re.compile(r"/js/(theme|nav-section|assistant/early)\.js")
+
+
+class Held:
+    """The scripts of the page, held on their way until :meth:`release`: the page then is what the server sent, drawn with its stylesheets."""
+
+    def __init__(self, page: Page) -> None:
+        self.page = page
+        self.routes: list[Route] = []
+        self.holding = True
+        page.route(re.compile(r"/static/.*\.m?js(\?.*)?$"), self._handle)
+
+    def _handle(self, route: Route) -> None:
+        if self.holding and not BEFORE_PAINT.search(route.request.url):
+            self.routes.append(route)
+        else:
+            route.continue_()
+
+    def release(self) -> None:
+        self.holding = False
+        for route in self.routes:
+            route.continue_()
+        self.routes.clear()
+
+
+#: The marks the folded lane strip tests put on the server's entries, and the two custom properties of the strip, read back.
+_STRIP_MARK = """
+(lane) => {
+  const strip = document.querySelector(`[data-lane="${lane}"] [data-lane-strip]`);
+  [...strip.children].forEach((entry) => { entry.__drawnByServer = true; });
+  return null;
+}
+"""
+_STRIP_READ = """
+(lane) => {
+  const strip = document.querySelector(`[data-lane="${lane}"] [data-lane-strip]`);
+  return {
+    ids: [...strip.children].map((entry) => entry.dataset.taskId),
+    marked: [...strip.children].map((entry) => entry.__drawnByServer === true),
+    cols: strip.style.getPropertyValue('--id-cols'),
+    rows: strip.style.getPropertyValue('--id-rows'),
+  };
+}
+"""
+
+
+class Opened:
+    """The page opened with the scripts and then the card list held: ``held_list`` is what is on its way, :meth:`release` lets the list go."""
+
+    def __init__(self, board: Board, lane: str) -> None:
+        self.page: Page = board.page
+        self.lane = board.lane_id(lane)
+        self.lists: list[Route] = []
+        self.listing = True
+        self.scripts = Held(self.page)
+        self.page.route(re.compile(r"/api/tasks(\?.*)?$"), self._list)
+        self.page.goto(board.base_url, wait_until="commit")
+        self.page.wait_for_function(
+            "() => document.readyState !== 'loading' && [...document.querySelectorAll('link[rel=stylesheet]')].every((l) => l.sheet)"
+        )
+
+    def _list(self, route: Route) -> None:
+        if self.listing:
+            self.lists.append(route)
+        else:
+            route.continue_()
+
+    def strip(self) -> dict[str, Any]:
+        strip: dict[str, Any] = self.page.evaluate(_STRIP_READ, self.lane)
+        return strip
+
+    def mark(self) -> None:
+        self.page.evaluate(_STRIP_MARK, self.lane)
+
+    def scripts_ran(self) -> None:
+        """The board's script has run: it made the lane name an inline-name button. No card list has been answered."""
+        self.scripts.release()
+        name = self.page.locator(f'[data-lane="{self.lane}"] [data-lane-name]')
+        expect(name).to_have_attribute("role", "button")
+        expect(self.page.locator(".board")).to_have_attribute("aria-busy", "true")
+
+    def release(self) -> None:
+        self.listing = False
+        for route in self.lists:
+            route.continue_()
+        self.lists.clear()
+        expect(self.page.locator(".board")).to_have_attribute("aria-busy", "false")
 
 
 class Board:

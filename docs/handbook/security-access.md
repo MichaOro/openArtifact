@@ -33,7 +33,7 @@ Without a token everyone who can reach the address can use the application. To k
 
 Set `OPENARTIFACT_API_TOKEN` (for example `openssl rand -hex 32`) and `OPENARTIFACT_SECRET_KEY` (at least 32 characters, not the default; the application refuses to start otherwise, see [How credentials are stored](security-storage.md)). Then every page, the browser API, the interactive API page and the integration API ask for the token. Only `/health`, the sign-in pages and the static files are open.
 
-- A **browser** that asks for a page without being signed in is sent to the sign-in page (`/login?next=...`). Enter the token in the field **API token** and choose **Sign in**. A wrong token shows `That token is not right.` and costs half a second.
+- A **browser** that asks for a page without being signed in is sent to the sign-in page (`/login?next=...`); after signing in the browser returns to the page, and a link to a card (`/?artifact=12`, with `&tab=history` or `&workbench=<file id>`) returns to that card. Of the address only the path and these parameters travel in `next`; a search or a filter in it does not. Enter the token in the field **API token** and choose **Sign in**. A wrong token shows `That token is not right.` and costs half a second.
 - A **program** sends `Authorization: Bearer <token>`. Without a valid token it gets `401` with `Sign in or send the API token as 'Authorization: Bearer <token>'`.
 
 The access token is the operator's own: it stays valid for as long as the setting holds it, it is not listed on the credentials page and it cannot be revoked there. Change the setting to end it.

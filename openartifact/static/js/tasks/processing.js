@@ -11,6 +11,7 @@ import { reasonText, stopping } from "./needs-model.js";
 import { t } from "../i18n.js";
 import { currentStop, subscribeStop } from "../components/stop-state.js";
 import { StartTargetRail } from "../components/start-target-rail.js";
+import { createRunsReads } from "./runs-read-model.js";
 
 const STATUS_TEXT = { running: "running", waiting: "waiting", stopped: "stopped", done: "done", failed: "failed" };
 
@@ -38,6 +39,7 @@ export class ProcessingPanel {
     this.needs = []; // the card fields the draft's pipeline needs, with what the open card has for them
     this.needsKey = ""; // "task:pipeline" the needs were asked for: an answer that comes late for another one is dropped
     this.runs = new Map();
+    this.reads = createRunsReads(); // what a read of the runs may replace: not a run that changed after it was asked
     this.draft = new Map(); // task id -> {pipeline, stage, action} to start with
     this.touched = new Set(); // tasks whose fields show the user's choice instead of where the run is
     this.taskId = null;
@@ -79,15 +81,38 @@ export class ProcessingPanel {
     return isActive(this.runs.get(taskId));
   }
 
-  setRuns(runs) {
+  /** A read of the runs is asked now: give its token to `setRuns` with the answer and call `endRead` after that (or when it failed). */
+  beginRead() {
+    return this.reads.begin();
+  }
+
+  endRead() {
+    this.reads.end();
+  }
+
+  /** Show the answer of a read: a run that changed since it was asked (an event, a start, a stop, a removal) stays as it is, and the answer of a read asked before one that was applied is dropped. */
+  setRuns(runs, token) {
+    const next = this.reads.merge(token, runs, this.runs);
+    if (!next) return;
     const was = new Set([...this.runs].filter(([, r]) => isActive(r)).map(([id]) => id));
-    this.runs = new Map(runs.map((run) => [run.task_id, run]));
+    this.runs = next;
     this.touched.clear();
     for (const id of new Set([...was, ...this.runs.keys()])) this.#changed(id, was.has(id));
   }
 
+  /** Ask for the runs and show the answer. */
+  async readRuns(request) {
+    const token = this.beginRead();
+    try {
+      this.setRuns(await request(), token);
+    } finally {
+      this.endRead();
+    }
+  }
+
   upsert(run) {
     const wasLocked = this.isLocked(run.task_id);
+    this.reads.changed(run.task_id);
     this.runs.set(run.task_id, run);
     this.touched.delete(run.task_id); // the fields follow the run again
     this.#changed(run.task_id, wasLocked);
@@ -95,6 +120,7 @@ export class ProcessingPanel {
 
   remove(taskId) {
     const wasLocked = this.isLocked(taskId);
+    this.reads.changed(taskId);
     this.runs.delete(taskId);
     this.draft.delete(taskId);
     this.touched.delete(taskId);

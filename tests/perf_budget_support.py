@@ -16,6 +16,7 @@ import math
 import re
 from collections.abc import Callable, Generator, Iterator
 from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
 
@@ -68,26 +69,34 @@ def budget_problems(section: str, measured: dict[str, int]) -> list[str]:
     return problems
 
 
+#: The list of the statements of the ``counting()`` block the running code belongs to; ``None`` outside any block.
+_COUNTING: ContextVar[list[str] | None] = ContextVar("sql_counter_taken", default=None)
+
+
 class SqlCounter:
-    """Counts the statements of the engine that run inside ``with counter.counting() as taken``; ``taken`` is a list of them."""
+    """Counts the statements of the engine that run inside ``with counter.counting() as taken``; ``taken`` is a list of them.
+
+    Only the statements of what runs inside the block are counted: the code of the block, and the tasks and requests it starts, which
+    inherit its context. A statement of a background loop that was started before the block (a loop of the application's lifespan,
+    which shares the event loop and the thread of the request) is not counted, however close in time it runs.
+    """
 
     def __init__(self, engine: Any) -> None:
         self._engine = engine
-        self._taken: list[str] | None = None
         event.listen(engine.sync_engine, "before_cursor_execute", self._on_execute)
 
     def _on_execute(self, conn: Any, cursor: Any, statement: str, *args: Any) -> None:
-        if self._taken is not None:
-            self._taken.append(statement)
+        if (taken := _COUNTING.get()) is not None:
+            taken.append(statement)
 
     @contextmanager
     def counting(self) -> Iterator[list[str]]:
         taken: list[str] = []
-        self._taken = taken
+        token = _COUNTING.set(taken)
         try:
             yield taken
         finally:
-            self._taken = None
+            _COUNTING.reset(token)
 
     def close(self) -> None:
         event.remove(self._engine.sync_engine, "before_cursor_execute", self._on_execute)
@@ -174,10 +183,6 @@ PAGES = {
 #: a string literal. Each entry allows exactly one such call: a second one in the same module is a problem of its own. Every other ``import(...)`` of ``openartifact/static/js`` must name a file with a literal relative specifier.
 LAZY_ALLOWLIST: dict[tuple[str, str | None], str] = {
     (
-        "js/i18n.js",
-        "node:fs",
-    ): "Node only, read by the unit tests of the browser code; a browser never takes the branch",
-    (
         "js/registry.js",
         None,
     ): "the module a page part names (part.module); the parts are listed in the registry itself",
@@ -243,6 +248,72 @@ def rendered_pages(perf_api: TestClient) -> dict[str, str]:
     return pages
 
 
+#: The lists of cards the board reads, with the lane id of ``{lane}``: the whole board, the lanes that are open, one lane (what a folded lane loads).
+CARDS = {
+    "cards-preview": "/api/tasks?body=preview",
+    "cards-expanded": "/api/tasks?body=preview&lanes=expanded",
+    "cards-lane": "/api/tasks?body=preview&lane={lane}",
+}
+_CARD_LANES = ["Backlog", "In Progress", "Done"]
+
+
+def _card_rules(api: TestClient) -> tuple[str, list[str]]:
+    """The field, the label and the rules of the board of :func:`seed_cards`: the label's id and the lanes' ids."""
+    fields = [{"name": "test", "label": "Test", "kind": "text"}]
+    api.put("/api/artifact-fields", json={"fields": fields}).raise_for_status()
+    label = post(api, "/api/board/labels", name="Label")["labels"][0]["id"]
+    lanes = [lane["id"] for lane in api.get("/api/lanes").json()]
+    condition = {
+        "type": "group",
+        "mode": "all",
+        "items": [{"type": "condition", "field": "label", "op": "has", "value": [label]}],
+    }
+    for lane in lanes:
+        marks = [
+            {"action": "colour", "when": condition, "params": {"tone": "green"}},
+            {"action": "phase", "params": {"phase": "done"}}
+            if lane == lanes[-1]
+            else {"action": "label", "params": {"text": "x", "tone": "red"}},
+        ]
+        api.put(f"/api/lanes/{lane}/rules", json={"rules": marks}).raise_for_status()
+
+    return label, lanes
+
+
+def seed_cards(api: TestClient, upto: int, *, have: int = 0) -> str:
+    """A board of ``upto`` visible cards (at least 3) that uses everything a card read can ask the database for: a field and a label on every
+    card, ``${card.x}`` in the text of every second one and a long text in some, a comment, rules that mark cards by label and by lane, a
+    parent with its children (one of them archived) and cards in all three lanes. Every shape is there from three cards on, so a count
+    that grows with ``upto`` is a statement per card. ``have``: the cards a first call made, to grow the board (3 of them or more). Returns the id
+    of the first lane."""
+    if have:
+        label = api.get("/api/board/labels").json()["labels"][0]["id"]
+        lanes = [lane["id"] for lane in api.get("/api/lanes").json()]
+    else:
+        label, lanes = _card_rules(api)
+
+    def card(i: int, **extra: Any) -> dict[str, Any]:
+        text = ("see ${card.test} " + "word " * 70) if i % 2 else "plain ${card.test}"
+        made = post(
+            api, "/api/tasks", title=f"Card {i}", body=text, fields={"test": "x"}, labels=[label],
+            status=_CARD_LANES[i % 3], **extra,
+        )  # fmt: skip
+        api.post(f"/api/tasks/{made['id']}/comments", json={"body": "note"}).raise_for_status()
+        return made
+
+    if not have:
+        parent = card(0)
+        card(1, parent_id=parent["id"])
+        card(2, parent_id=parent["id"])
+        api.post(
+            f"/api/tasks/{card(1000, parent_id=parent['id'])['id']}/archive"
+        ).raise_for_status()
+        have = 3
+    for i in range(have, upto):
+        card(i)
+    return str(lanes[0])
+
+
 #: What the main pages call when they open. ``{pipeline}`` and ``{action}`` are the ids of the seed.
 BOARD = {
     "tasks": "/api/tasks?body=preview",
@@ -254,12 +325,14 @@ BOARD = {
     "board-rule-deletions": "/api/board/rules/deletions",
     "board-sort": "/api/board/sort",
     "board-states": "/api/board/states",
+    "runs-board": "/api/runs?view=board",
 }
 EDITOR = {
     "pipeline": "/api/pipelines/{pipeline}",
     "action-contract": "/api/actions/{action}/contract",
     "pipeline-contracts": "/api/pipelines/{pipeline}/contracts",
     "node-types": "/api/node-types",
+    "node-types-overlay": "/api/node-types/overlay",
 }
 SETTINGS = {
     "settings-assistant": "/api/settings/assistant",
@@ -280,6 +353,7 @@ LISTS = {
     "pipelines": "/api/pipelines",
     "agents": "/api/agents",
     "providers": "/api/providers",
+    "providers-summary": "/api/providers?view=summary",  # flat: tests/test_providers_summary_sql.py
     "credentials": "/api/credentials",
     "settings-assistant-options": "/api/settings/assistant/options",
 }

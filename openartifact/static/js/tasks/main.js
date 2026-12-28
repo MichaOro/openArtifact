@@ -54,7 +54,7 @@ import { carriedIds, pickerItems, toggled } from "./label-model.js";
 import { stateChoices } from "./state-model.js";
 import { registerScreenReader } from "../assistant/ui-context.js";
 import { t, tn } from "../i18n.js";
-import { request } from "../http.js";
+import { answeredFromDocument, firstDataOf, request, unlessUnchanged } from "../http.js";
 import {
   BUILTIN_CARD_ACTIONS,
   BUILTIN_CARD_PARTS,
@@ -125,13 +125,49 @@ function showLaneHeader(config) {
   rulesDialog.laneHeaderChanged(config);
 }
 
-/** Show the lanes everywhere: board, and the open artifact dialog's lane chip and rail. */
-function showLanes(lanes) {
+let lanesEvents = 0; // how many board.lanes events came by the stream: each carries every lane as committed, so it is newer than every read asked before it
+
+let lanesDrawn = false; // some read, event or answer of the page's own change has drawn the lanes: the lanes of the first HTML are older than that
+
+/** Draw the lanes everywhere: board, and the open artifact dialog's lane chip and rail. */
+function drawLanes(lanes) {
+  lanesDrawn = true;
   board.setLanes(lanes);
   if (artifactDialog.modal.isOpen) {
     const status = artifactDialog.currentStatus();
     artifactDialog.setLane(status, board.laneTitle(status), board.laneHue(status));
   }
+}
+
+/** Show the lanes of the answer of the page's own change (they carry every lane). It has no order against a read: its change may be committed before or after the read is served. */
+function showLanes(lanes) {
+  drawLanes(lanes);
+}
+
+/** Show the lanes of a board.lanes event of the stream. */
+function showLanesEvent(lanes) {
+  lanesEvents += 1;
+  drawLanes(lanes);
+}
+
+let lanesAsked = 0; // how many reads of the lanes were asked: their order
+let lanesApplied = 0; // the order of the newest read whose answer was applied
+
+/** Ask for the lanes and show the answer. A read is dropped if a board.lanes event came since it was asked (it is newer than what the server read: it is
+ * published after its commit, and the read is asked after the stream opened), or if a read asked after it was applied already. Otherwise it is applied: an
+ * older read that answers first stands until the newer one answers. Applying a read, or showing the answer of the page's own change, never stops a read. */
+function readLanes() {
+  const events = lanesEvents;
+  lanesAsked += 1;
+  const asked = lanesAsked;
+  // an answer that says what the first HTML said is left alone (`unlessUnchanged`)
+  return listLanes().then(
+    unlessUnchanged("/api/lanes", (lanes) => {
+      if (lanesEvents !== events || lanesApplied > asked) return;
+      lanesApplied = asked;
+      drawLanes(lanes);
+    }),
+  );
 }
 
 const history = new HistoryTab({
@@ -905,7 +941,7 @@ function markDone(task, trigger) {
 
 /** The progress of a parent follows its children: a child that arrived, moved or went is a reason to read its parent again (ADR-109). */
 function refreshParent(id) {
-  if (!id || !board.tasks.has(id)) return;
+  if (!id || !board.known(id)) return; // the parent's own task.created may still wait for its frame
   getTask(id).then((task) => board.upsert(task)).catch(() => {});
 }
 
@@ -964,6 +1000,7 @@ board.element.addEventListener("keydown", (event) => {
 
 // ── Live updates ──────────────────────────────────────────────────────
 
+const BOARD_URLS = { states: "/api/board/states", labels: "/api/board/labels", sort: "/api/board/sort" };
 let pendingStart = null; // the requests of the page's start, until the stream has opened once (set below, after the stream is connected)
 connectEvents({
   onClosed: () => {
@@ -978,16 +1015,29 @@ connectEvents({
     pendingStart = null;
     const reloads = {
       cards: () => board.load(),
-      states: () => listStates().then(showStates).catch(() => {}),
-      labels: () => listLabels().then(showLabelList).catch(() => {}),
-      sort: () => listSort().then((sort) => board.setSort(sort)).catch(() => {}),
+      states: () => listStates().then(unlessUnchanged(BOARD_URLS.states, showStates)).catch(() => {}),
+      labels: () => listLabels().then(unlessUnchanged(BOARD_URLS.labels, showLabelList)).catch(() => {}),
+      sort: () => listSort().then(unlessUnchanged(BOARD_URLS.sort, (sort) => board.setSort(sort))).catch(() => {}),
     };
-    if (first) recoverAtOpen(first, reloads);
-    else Object.values(reloads).forEach((reload) => reload());
-    listLanes().then(showLanes).catch(() => {});
-    listLaneHeader().then(showLaneHeader).catch(() => {});
-    listFields().then(showFields).catch(() => {});
-    listRuns().then((runs) => processing.setRuns(runs)).catch(() => {});
+    // What the first HTML carried (`older`) is older than the stream: it is read again, but after the start has shown it (an answer that comes first would be
+    // overwritten by the older one). The lanes, the lane headers and the artifact fields are read at every open, as before. The lanes are read at once, as
+    // before the first HTML carried them (a rename that came while the cards load shows without them): what the page drew from a read, an event or its own
+    // change is newer than the HTML, which is then not shown over it (`lanesDrawn`).
+    const resync = () => {
+      listLaneHeader().then(unlessUnchanged("/api/board/lane-header", showLaneHeader)).catch(() => {});
+      listFields().then(unlessUnchanged("/api/artifact-fields", showFields)).catch(() => {});
+    };
+    readLanes().catch(() => {});
+    if (first) {
+      const older = ["states", "labels", "sort"].filter((name) => answeredFromDocument.has(BOARD_URLS[name]));
+      recoverAtOpen(first, reloads, older, first.done);
+      first.done.then(resync, resync);
+    } else {
+      Object.values(reloads).forEach((reload) => reload());
+      resync();
+    }
+    // always read at the open, the first one too: a run that began between the early read of the start and the stream's opening is only here
+    processing.readRuns(listRuns).catch(() => {}); // a run an event told since is newer than the answer (tasks/runs-read-model.js)
     history.load(); // missed events are not replayed
     comments.load();
   },
@@ -998,20 +1048,23 @@ connectEvents({
     if ((type === "task.updated" || type === "task.moved" || type === "task.created") && data.archived_at) {
       board.queueRemove(data.id); // an archived card is not on the board
       if (artifactDialog.editing?.id === data.id && !artifactDialog.readOnly) artifactDialog.modal.close(); // the read-only window is where an archived card is looked at
-    } else if (type === "run.updated") processing.upsert(data);
+    } else if (type === "run.updated") {
+      processing.upsert(data);
+    }
     else if (type.startsWith("execution.") || type === "activity.created") history.handleEvent(type, data);
     else if (type.startsWith("comment.")) {
       comments.handleEvent(type, data);
       if (type === "comment.deleted") history.handleEvent(type, data); // its entry in the timeline becomes "deleted a comment"
     } else if (type === "task.deleted") {
       if (artifactDialog.readOnly && artifactDialog.editing?.id === data.id) artifactDialog.modal.close();
-      if (!board.tasks.has(data.id)) board.queueLoad(); // an archived card is gone: the count of archived cards of its parent changes
-      const parent = board.tasks.get(data.id)?.parent_id;
+      const known = board.known(data.id); // its task.created may still wait for its frame
+      if (!known) board.queueLoad(); // an archived card is gone: the count of archived cards of its parent changes
+      const parent = known?.parent_id;
       board.queueRemove(data.id);
       refreshParent(parent);
       processing.remove(data.id);
     }
-    else if (type === "board.lanes") showLanes(data.lanes);
+    else if (type === "board.lanes") showLanesEvent(data.lanes);
     else if (type === "task.questions") board.setOpenQuestions(data.task_id, data.open_questions); // the "waiting for you" chip follows (ADR-103)
     else if (type === "board.states") showStates(data);
     else if (type === "board.labels") showLabelList(data);
@@ -1041,7 +1094,7 @@ connectEvents({
       // no card: the notifications of the shell show it (components/notifications.js)
     } else if (type === "task.created" || type === "task.updated" || type === "task.moved") { // the other kinds of event carry no card
       if (artifactDialog.readOnly && artifactDialog.editing?.id === data.id) artifactDialog.modal.close(); // it left the archive (here or elsewhere)
-      const formerParent = board.tasks.get(data.id)?.parent_id; // read before the card is replaced: the parent it may have left
+      const formerParent = board.known(data.id)?.parent_id; // read before the card is replaced: the parent it may have left
       board.queueUpsert(data); // task.created / task.updated / task.moved: drawn with the other events of the frame
       for (const parent of parentsToRefresh(formerParent, data.parent_id)) refreshParent(parent);
       artifactDialog.refreshView(data);
@@ -1073,13 +1126,36 @@ board.onOpenRow = (task) => showTask(task); // a row of an accordion opens its c
 board.onOpenChildren = (task, options) => childrenOverlay.open(task, options); // the expand control, "+N archived" or the link of a card
 
 // The start: every request goes out now, the stream is already connected above; the cards are drawn once the slots are planned and the view, states, labels and sort rules are applied.
+/** The early read of the runs: its token is taken when it is asked, the cards are drawn before its answer is shown. */
+function askRuns() {
+  const token = processing.beginRead();
+  return listRuns().then((runs) => ({ runs, token }), (error) => {
+    processing.endRead();
+    throw error;
+  });
+}
 pendingStart = startBoard({
-  requests: { view: getPersonalSettings, states: listStates, labels: listLabels, sort: listSort, cards: listBoardTasks },
-  apply: { view: applyBoardView, states: showStates, labels: showLabelList, sort: (sort) => board.setSort(sort) },
+  requests: { view: getPersonalSettings, states: listStates, labels: listLabels, sort: listSort, cards: listBoardTasks, runs: askRuns },
+  apply: {
+    view: applyBoardView,
+    states: showStates,
+    labels: showLabelList,
+    sort: (sort) => board.setSort(sort),
+    runs: ({ runs, token }) => {
+      processing.setRuns(runs, token); // what changed since it was asked is not replaced (tasks/runs-read-model.js)
+      processing.endRead();
+    },
+  },
   planned: slotPlans,
   draw: (cards) => board.load(cards),
 });
+// The lanes, the lane headers and the artifact fields the first HTML carries are taken now, before the stream's open asks for them (its read is the resync:
+// the HTML is older than the stream) and shown when the cards are drawn.
+const inHtml = { lanes: firstDataOf("/api/lanes"), header: firstDataOf("/api/board/lane-header"), fields: firstDataOf("/api/artifact-fields") };
 pendingStart.done.then(() => {
+  if (inHtml.lanes !== undefined && !lanesDrawn) showLanes(inHtml.lanes);
+  if (inHtml.header !== undefined) showLaneHeader(inHtml.header);
+  if (inHtml.fields !== undefined) showFields(inHtml.fields);
   if (wantedFile !== null) {
     openWorkbenchAddress({ card: (wanted ?? "").replace(/^#/, ""), file: wantedFile });
     return;

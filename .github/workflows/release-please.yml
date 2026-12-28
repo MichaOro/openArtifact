@@ -38,6 +38,8 @@ jobs:
       - id: release
         uses: googleapis/release-please-action@668c1de704f17c706ec89857d41bc761a4835d9a # v5.0.2
         with:
+          # the releases are cut from main; without this the action takes the default branch of the repository, which is develop (ADR-187)
+          target-branch: main
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
 

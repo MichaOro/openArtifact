@@ -252,8 +252,7 @@ function openDialog(graph) {
 
 async function load() {
   try {
-    await loadNodeTypes();
-    const found = await page.fresh((query) => listGraphs(kind, null, query));
+    const [, found] = await Promise.all([loadNodeTypes(), page.fresh((query) => listGraphs(kind, null, query))]); // asked together, not one after the other
     if (!found) return; // a newer load is on its way
     page.setItems(found);
     banner.hide();

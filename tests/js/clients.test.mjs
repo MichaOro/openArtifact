@@ -35,7 +35,7 @@ test("tasks", async () => {
     ["POST", "/api/tasks", { title: "T", body: "", status: "backlog" }],
     ["PATCH", "/api/tasks/a%2Fb", { title: "New" }],
     ["DELETE", "/api/tasks/a%20b", undefined],
-    ["GET", "/api/runs", undefined],
+    ["GET", "/api/runs?view=board", undefined], // the board reads its runs as summary rows (8e5e3e55)
     ["GET", "/api/pipelines/p%201/stages", undefined],
   ]);
 });

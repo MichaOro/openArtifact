@@ -1999,6 +1999,7 @@
  "page.personal": "Persönlich",
  "settings.personal_page.intro": "Persönliche Anzeige-Einstellungen. Änderungen wirken sofort.",
  "settings.personal_page.personal_could_not_be": "Die persönlichen Einstellungen konnten nicht geladen werden.",
+ "settings.personal_page.storage_could_not_be": "Der Speicherstatus konnte nicht gelesen werden, die gezeigten Grenzen sind daher womöglich nicht die der Engine.",
  "settings.personal_page.saved": "Gespeichert.",
  "artifact_dialog.resolved_legend": "Aufgelöste Referenz",
  "artifact_dialog.resolved_explanation": "Aufgelöst",

@@ -9,7 +9,7 @@ name of its secret.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Query, Response, status
 from fastapi.params import Depends
@@ -30,6 +30,7 @@ from openartifact.agents.schemas import (
     PreviewRead,
     PreviewRequest,
     ProviderRead,
+    ProviderSummary,
     ProviderUpdate,
     ProviderWrite,
     PublishResult,
@@ -294,10 +295,25 @@ def build_providers_router(
     tag = "v1_" if "v1" in prefix else ""
 
     @router.get(
-        "", response_model=list[ProviderRead], name=f"{tag}list_providers", summary="List providers"
+        "",
+        response_model=list[ProviderRead] | list[ProviderSummary],
+        name=f"{tag}list_providers",
+        summary="List providers",
+        responses=errors(422),
     )
-    async def list_providers(providers: ProvidersDep) -> list[ProviderRead]:
+    async def list_providers(
+        providers: ProvidersDep,
+        view: Annotated[
+            Literal["summary"] | None,
+            Query(
+                description="``summary``: the rows without their ``models``, with ``model_count`` and "
+                "``enabled_model_count``; one provider's models come from ``GET /providers/{ref}``."
+            ),
+        ] = None,
+    ) -> list[ProviderRead] | list[ProviderSummary]:
         """The LLM providers with their models. Never an API key: ``secret_name`` and ``secret_exists``."""
+        if view == "summary":
+            return await providers.list_summary()
         return await providers.list_all()
 
     @router.post(

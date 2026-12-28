@@ -32,7 +32,7 @@ def test_the_editor_asks_for_its_graph_while_the_node_kinds_are_on_their_way(
 ) -> None:
     action = api.post("/api/actions", json={"name": "Early"}).json()
     held: list[Route] = []
-    page.route("**/api/node-types", lambda route: held.append(route))
+    page.route("**/api/node-types/overlay", lambda route: held.append(route))
     asked: list[str] = []
     page.on("request", lambda request: asked.append(urlparse(request.url).path))
     page.goto(f"{base_url}/actions/{action['slug']}", wait_until="commit")

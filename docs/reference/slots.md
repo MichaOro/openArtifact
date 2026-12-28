@@ -1103,7 +1103,7 @@ No built-in contribution.
 
 - owner `openartifact`, additive, arrangeable
 - what a card of the board shows besides its title and body
-- Page region of the page id `board`. Contract: a part is a module (no template) whose default export (ctx, config) runs once per page and returns a function (task, card) =\> chip \| chip\[\] \| null with chip = {text, tone?, title?}, called each time a card is drawn (so it must be cheap: no import, no request); a chip is drawn after the card's own chips; ctx is {board, t, request}
+- Page region of the page id `board`. Contract: a part is a module (no template) whose default export (ctx, config) runs once per page and returns a function (task, card) =\> chip \| chip\[\] \| null with chip = {text, tone?, title?}, called each time a card is drawn and, when the board reads the list again or applies a frame of events, for every card that was drawn before (so it must be cheap: no import, no request); a card is drawn again when its chips differ (text, tone, hex or title) from the ones it was drawn with; a chip is drawn after the card's own chips; ctx is {board, t, request}
 
 | # | Key | Order | Adapt level |
 |---|---|---|---|
@@ -1114,7 +1114,7 @@ No built-in contribution.
 
 - owner `openartifact`, additive, arrangeable
 - the buttons of a card of the board
-- Page region of the page id `board`. Contract: a part is a module (no template) whose default export (ctx, config) runs once per page and returns a function (task) =\> {icon, label, run(task)} \| null, called each time a card is drawn; the button stands before the card's own bin; ctx is {board, t, request}
+- Page region of the page id `board`. Contract: a part is a module (no template) whose default export (ctx, config) runs once per page and returns a function (task) =\> {icon, label, run(task)} \| null, called each time a card is drawn and, when the board reads the list again or applies a frame of events, for every card that was drawn before; a card is drawn again when its icon or label differ from the ones it was drawn with (not the run function); the button stands before the card's own bin; ctx is {board, t, request}
 
 | # | Key | Order | Adapt level |
 |---|---|---|---|

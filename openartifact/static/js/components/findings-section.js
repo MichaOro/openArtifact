@@ -9,6 +9,7 @@
  * What is shared is used, not copied: the card body of the long row, the chip and the request helper. The decisions are in findings-model.js. */
 import { formatDateTime } from "../tasks/history-format.js";
 import { request } from "../http.js";
+import { takeShellState } from "../shell-state.js";
 import { t } from "../i18n.js";
 import { icon } from "./icons.js";
 import { cardBody, chip, make } from "./management-page.js";
@@ -39,6 +40,11 @@ export class FindingsSection {
 
   /** Read the unseen findings from the server (the window renders). A server that is away or a missing sign-in leaves the list as it was. */
   async load() {
+    const first = takeShellState("findings"); // the first HTML carried them (shell-state.js): the first load asks for nothing
+    if (first) {
+      this.items = unseenOf(first);
+      return;
+    }
     try {
       this.items = unseenOf(await request(LIST));
     } catch {

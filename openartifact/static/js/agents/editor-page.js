@@ -25,7 +25,7 @@ import { request } from "../http.js";
 import { runSlot } from "../registry.js";
 import { connectEvents } from "../tasks/events.js";
 import { formatTime } from "../tasks/history-format.js";
-import { agentUses, discardDraft, getVersion, removeAgentReference, getAgent, listCredentials, listProviders, listSecrets, previewAgent, publishAgent, republishVersion, runtimeCatalog, runtimeStatuses, saveDraft, updateAgent } from "./api.js";
+import { agentUses, discardDraft, getVersion, removeAgentReference, getAgent, getProvider, listCredentials, listProviderSummary, listSecrets, previewAgent, publishAgent, republishVersion, runtimeCatalog, runtimeStatuses, saveDraft, updateAgent } from "./api.js";
 import { ARTIFACT_PARTS, agentChips, fieldLabel, optionsOf, partOf, partText, providerInEffect, sampleHint, sourceOf, usableModels } from "./model.js";
 import { choosableByInternal } from "./provider-kinds.js";
 import { BUILTIN_SECTIONS, BUILTIN_TABS, SECTIONS_SLOT, TABS_SLOT, noParts } from "./editor-slots.js";
@@ -72,7 +72,43 @@ registerScreenReader(() =>
     ],
   },
 );
-let providers = [];
+/** The providers as rows (the one array: the runtime card holds it too). A row has `models` once the page read them: the list brings none. */
+const providers = [];
+const modelReads = new Map(); // provider id -> the read of its models, started once
+const triedModels = new Set(); // the ids whose read ended, also with a failure (it is not tried again until the providers change)
+
+function startRead(id) {
+  const read = getProvider(id).then((one) => one.models);
+  read.catch(() => {}); // whoever awaits it handles the failure; one that nobody awaits yet is no unhandled rejection
+  modelReads.set(id, read);
+}
+
+/** The models of the provider, read once and put on its row. A failed read leaves the row without models and never throws. */
+async function readModels(id) {
+  if (!modelReads.has(id)) startRead(id);
+  try {
+    const models = await modelReads.get(id);
+    const row = providers.find((p) => p.id === id);
+    if (row) row.models = models;
+  } catch {
+    modelReads.delete(id);
+  }
+  triedModels.add(id);
+}
+
+const needModels = (ids) => Promise.all([...new Set(ids.filter(Boolean))].map(readModels));
+
+/** The providers whose models the selects show: the one in effect (the default one while none is chosen) and the fallback's (the main one while none is chosen). */
+function modelOwners(providerId, fallbackProviderId) {
+  const main = providerId || providers.find((p) => p.is_default)?.id || null;
+  return [main, fallbackProviderId || main];
+}
+
+/** Calls `again` once the models of those of `ids` that are not read yet are on their rows (never, when all are). */
+function whenRead(ids, again) {
+  const missing = ids.filter((id) => id && !triedModels.has(id) && providers.some((p) => p.id === id && !p.models));
+  if (missing.length) needModels(missing).then(again);
+}
 let dirty = false;
 let versionsExpanded = false; // the folded middle of a long list of versions is shown
 
@@ -186,7 +222,7 @@ const limitsGroup = new SettingsGroup(
 );
 
 // The runtime (ADR-116, addendum 2): its select comes first; an external one has its own settings and the cards of the internal one are hidden.
-const runtimeCard = new RuntimeCard($('[data-settings="runtime"]'), { onChange: () => changed(), inputs: () => readInputs().filter((input) => input.name) });
+const runtimeCard = new RuntimeCard($('[data-settings="runtime"]'), { onChange: () => changed(), loadModels: (id) => needModels([id]), inputs: () => readInputs().filter((input) => input.name) });
 $('[data-settings="runtime"]').addEventListener("runtime-changed", () => showRuntime());
 
 /** What the runtime that applies shows: the internal cards and the answer format, or the external settings. */
@@ -400,12 +436,14 @@ function fillModelSelects(providerId, model, fallbackProviderId = readValue("fal
   const fallbackSelect = modelGroup.control("fallback_provider_id");
   if (fallbackSelect) fillProviders(fallbackSelect, fallbackProviderId, t("agents.editor_page.fallback_provider_main"));
   fillFallbackModel(fallbackProviderId ?? providerId, fallbackModel);
+  whenRead(modelOwners(providerId, fallbackProviderId), () => fillModelSelects(readValue("provider_id"), readValue("model")));
 }
 
 /** The fallback model list follows the fallback provider, which is the main model's provider while it is not set. */
 function fillFallbackModel(providerId, selected) {
   const select = modelGroup.control("fallback_model");
   if (select) fillModels(select, providerId, selected);
+  whenRead(modelOwners(providerId, null), () => fillFallbackModel(readValue("fallback_provider_id") || readValue("provider_id"), readValue("fallback_model")));
 }
 
 function fillModels(select, providerId, selected) {
@@ -442,6 +480,7 @@ function fillForm(config) {
   limitsGroup.load(config);
   fillModelSelects(config.provider_id, config.model, config.fallback_provider_id, config.fallback_model);
   runtimeCard.load(config);
+  whenRead([config.provider_id], () => runtimeCard.setLists({ providers })); // the card's suggestions are the models of its provider
   showRuntime();
   dirty = false;
   renderSamples();
@@ -771,18 +810,30 @@ $("[data-preview]")?.addEventListener("click", () =>
 // unsaved changes: the page's own links ask in a dialog (Stay / Leave without saving / Save and leave)
 new LeaveGuard(new Modal(document.getElementById("leave-modal")), { isDirty: () => dirty, save: () => save() });
 
-/** The runtimes' lists: the registry, the names of the stored secrets and, for the operator, what is installed (each best effort). */
+/** The runtimes' lists: the registry, the names of the stored secrets and, for the operator, what is installed (each best effort). They start with the agent, not after it. */
 async function loadRuntimeLists() {
   const [catalog, secrets, statuses, credentials] = await Promise.allSettled([runtimeCatalog(), listSecrets(), runtimeStatuses(), listCredentials()]);
   runtimeCard.setLists({ catalog: catalog.value, secrets: secrets.value?.map((secret) => secret.name), gitTokens: gitCredentials(credentials.value), providers });
   runtimeCard.setStatuses(statuses.value ?? []);
 }
 
+/** The provider rows are replaced in place; the models of the ones the agent shows are read at once (they need the agent's own ids, so they start with it). */
+async function loadProviders(config = null) {
+  const rows = await listProviderSummary();
+  providers.splice(0, providers.length, ...rows);
+  const [main, fallback] = modelOwners(config?.provider_id, config?.fallback_provider_id);
+  await needModels([main, fallback, config?.provider_id]);
+}
+
 async function load() {
   try {
-    const [detail, list] = await Promise.all([getAgent(ref), listProviders()]);
-    providers = list;
-    loadRuntimeLists();
+    const lists = loadRuntimeLists();
+    const detail = await getAgent(ref);
+    const config = detail.draft;
+    // the agent's own provider is read as soon as the agent is known, beside the rows (a provider that is not chosen needs the rows to be named: the default one)
+    for (const id of [config?.provider_id, config?.fallback_provider_id]) if (id && !modelReads.has(id)) startRead(id);
+    await loadProviders(config);
+    lists.then(() => runtimeCard.setLists({ providers }));
     banner.hide();
     root.hidden = false;
     show(detail);
@@ -808,7 +859,10 @@ connectEvents({
     refresh = setTimeout(async () => {
       try {
         if (type === "providers.changed") {
-          providers = await listProviders();
+          modelReads.clear();
+          triedModels.clear();
+          await loadProviders(agent?.draft);
+          runtimeCard.setLists({ providers });
           if (!dirty) {
             fillModelSelects(readValue("provider_id"), readValue("model"));
           }

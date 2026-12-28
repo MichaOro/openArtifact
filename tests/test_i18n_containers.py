@@ -1,4 +1,4 @@
-"""The dictionary is one cached file per language, not part of every page (ADR-190, ADR-188, ADR-192)."""
+"""The dictionary is one cached script per language, not part of every page (ADR-190, ADR-188, ADR-192, ADR-056)."""
 
 from __future__ import annotations
 
@@ -13,8 +13,9 @@ from fastapi.testclient import TestClient
 from openartifact import i18n
 from openartifact.app import _create_app
 from openartifact.config import Settings
-from openartifact.i18n.containers import dictionary_file
+from openartifact.i18n.containers import DICTIONARY_GLOBAL, dictionary_file
 from openartifact.web.generated import GeneratedFiles
+from tests.helpers import dictionary_messages
 
 IMMUTABLE = "public, max-age=31536000, immutable"
 BLOCK = re.compile(r'<script type="application/json" id="i18n">(.*?)</script>', re.S)
@@ -36,10 +37,11 @@ def test_the_file_of_a_language_is_its_dictionary_and_nothing_else(
     client: TestClient, language: str
 ) -> None:
     url = dictionary_url(client, language)
-    assert url.endswith(f"/i18n/{language}.json")
+    assert url.endswith(f"/i18n/{language}.js")
     got = client.get(url, headers={"accept-encoding": "identity"})
     assert got.status_code == 200
-    assert got.json() == i18n.messages(
+    assert got.headers["content-type"] == "text/javascript; charset=utf-8"  # a classic script
+    assert dictionary_messages(got.text) == i18n.messages(
         language
     )  # the language over English, as the server's t() sees it
     assert got.content == dictionary_file(language)  # stable bytes for stable texts
@@ -53,7 +55,7 @@ def test_the_file_is_in_the_fast_index_gzipped_immutable_and_revalidates_on_its_
     assert packed.headers["cache-control"] == IMMUTABLE
     assert packed.headers["content-encoding"] == "gzip"
     assert packed.headers["vary"] == "Accept-Encoding"
-    assert packed.json() == i18n.messages("en")  # the client undoes the gzip
+    assert dictionary_messages(packed.text) == i18n.messages("en")  # the client undoes the gzip
     again = client.get(
         url, headers={"accept-encoding": "gzip", "if-none-match": packed.headers["etag"]}
     )
@@ -65,11 +67,11 @@ def test_the_language_is_in_the_url_so_two_languages_never_share_a_cached_file(
 ) -> None:
     english, german = dictionary_url(client, "en"), dictionary_url(client, "de")
     assert english != german
-    assert client.get(english).json()["common.save"] == "Save"
-    assert client.get(german).json()["common.save"] == "Speichern"
+    assert dictionary_messages(client.get(english).text)["common.save"] == "Save"
+    assert dictionary_messages(client.get(german).text)["common.save"] == "Speichern"
 
 
-def test_a_page_no_longer_carries_the_texts_and_names_the_file_to_load_first(
+def test_a_page_no_longer_carries_the_texts_and_names_the_script_to_run_before_the_modules(
     client: TestClient,
 ) -> None:
     html = client.get("/").text
@@ -79,8 +81,12 @@ def test_a_page_no_longer_carries_the_texts_and_names_the_file_to_load_first(
     block = BLOCK.search(html)
     assert block and len(block[1]) < 1200
     url = dictionary_url(client)
-    preload = html.index(f'<link rel="preload" as="fetch" crossorigin="anonymous" href="{url}">')
-    assert preload < html.index('id="i18n"') < html.index("js/theme.js")
+    script = html.index(f'<script defer fetchpriority="high" src="{url}"></script>')
+    assert html.index('id="i18n"') < script < html.index("js/theme.js")
+    # deferred classic scripts and module scripts run in document order: the dictionary is first, every module script is after it
+    assert html.count('<script defer fetchpriority="high" src="') == 1 and script < html.index(
+        '<script type="module"'
+    )
 
 
 # ── the build ──
@@ -122,20 +128,20 @@ def test_changing_one_translation_changes_the_build_and_an_unchanged_tree_does_n
 
 def test_the_build_follows_the_generated_bytes_and_ignores_their_order() -> None:
     one, two = GeneratedFiles(), GeneratedFiles()
-    one.add("i18n/en.json", b"{}")
-    one.add("i18n/de.json", b"{}")
-    two.add("i18n/de.json", b"{}")
-    two.add("i18n/en.json", b"{}")
+    one.add("i18n/en.js", b"{}")
+    one.add("i18n/de.js", b"{}")
+    two.add("i18n/de.js", b"{}")
+    two.add("i18n/en.js", b"{}")
     other = GeneratedFiles()
-    other.add("i18n/en.json", b"{}")
-    other.add("i18n/de.json", b'{"a":"b"}')
+    other.add("i18n/en.js", b"{}")
+    other.add("i18n/de.js", b'{"a":"b"}')
     assert one.build("v0123456789ab") == two.build("v0123456789ab")
     assert one.build("v0123456789ab") != other.build("v0123456789ab")
     assert one.build("v0123456789ab") != one.build("v0123456789ac")
     assert re.fullmatch(r"v[0-9a-f]{12}", one.build("v0123456789ab"))
     assert GeneratedFiles().build("v0123456789ab") == "v0123456789ab"
     with pytest.raises(ValueError):
-        one.add("i18n/en.json", b"")
+        one.add("i18n/en.js", b"")
 
 
 # ── what the file may hold, and where the immutable class stops ──
@@ -143,7 +149,7 @@ def test_the_build_follows_the_generated_bytes_and_ignores_their_order() -> None
 
 def test_the_files_hold_dictionary_strings_only(client: TestClient) -> None:
     for language in i18n.languages():
-        data = client.get(dictionary_url(client, language)).json()
+        data = dictionary_messages(client.get(dictionary_url(client, language)).text)
         shipped = i18n.messages(language)
         assert data == shipped
         assert all(isinstance(k, str) and isinstance(v, str) for k, v in data.items())
@@ -172,6 +178,24 @@ def test_a_key_german_lacks_is_english_in_its_file(migrated_settings: Settings) 
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(i18n, "install", install)
         with TestClient(_create_app(migrated_settings)) as client:
-            german = client.get(dictionary_url(client, "de")).json()
+            german = dictionary_messages(client.get(dictionary_url(client, "de")).text)
             assert german["credentials.copy"] == "Copy"
             assert german["common.save"] == "Speichern"
+
+
+# ── what the script holds ──
+
+
+def test_the_script_is_one_assignment_to_one_property_and_escapes_what_a_script_must() -> None:
+    """The texts are a JSON text parsed by the script; backslash, the quote of the literal, the two line separators and ``<`` cannot end it or be misread."""
+    nasty = (
+        'a "quote" it\'s \\ back\\slash \\u003c \\n </script><!-- \u2028 \u2029 \n tab\t ü 😀 {x}'
+    )
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(i18n, "messages", lambda code: {"common.save": nasty})
+        script = dictionary_file("en").decode()
+    assert script.startswith(f"globalThis.{DICTIONARY_GLOBAL}=JSON.parse(")
+    assert script.count("\n") == 1 and script.endswith(");\n")  # one statement, one line
+    for raw in ("\u2028", "\u2029", "<", "</script"):
+        assert raw not in script
+    assert dictionary_messages(script)["common.save"] == nasty

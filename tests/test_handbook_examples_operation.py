@@ -1135,10 +1135,13 @@ def test_the_event_stream_asks_the_proxy_not_to_buffer_and_pings_every_fifteen_s
     import asyncio
     import inspect
 
+    from starlette.requests import Request
+
     from openartifact.api.events import stream_events
     from openartifact.events import event_stream
 
-    response = asyncio.run(stream_events(client.app.state.event_bus))  # type: ignore[attr-defined]
+    request = Request({"type": "http", "headers": [], "app": client.app})
+    response = asyncio.run(stream_events(request, client.app.state.event_bus))  # type: ignore[attr-defined]
     assert response.headers["x-accel-buffering"] == "no"
     assert response.media_type == "text/event-stream"
     assert inspect.signature(event_stream).parameters["heartbeat"].default == 15.0

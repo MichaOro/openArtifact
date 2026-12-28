@@ -19,6 +19,9 @@ import { assertBuiltins, BUILTIN_FILTERS, FILTERS_SLOT } from "./slots.js";
 export const STATUSES = ["queued", "waiting", "running", "done", "failed", "stopped"];
 export const ORIGINS = ["user", "api", "mcp", "system"];
 export const DRY_RUN = ["only", "exclude", "observed"];
+/** The names of the address that the built-in filters read (`fromSearch`); with any other name the page cannot tell before its parts are loaded
+ * what the address asks for (a part of another distribution may add a filter of that name). */
+export const BUILTIN_PARAMS = ["status", "started_by", "pipeline", "q", "range", "since", "until", "page_size", "observed", "dry_run", "ended", "unseen"];
 export const RANGES = { "1h": 3600, "24h": 86400, "7d": 7 * 86400 };
 
 /** The built-in filters as the factories of the client slot `openartifact.executions.filters`: they give nothing, the model below and the
@@ -60,6 +63,11 @@ export class Filters {
       unseen: p.get("unseen") === "1",
       extra: Object.fromEntries(extraParams.map((name) => [name, p.getAll(name)])),
     });
+  }
+
+  /** Does the address hold only names the built-in filters read? Then `fromSearch(search)` is what the page will ask for, parts or not. */
+  static builtinOnly(search) {
+    return [...new URLSearchParams(search).keys()].every((name) => BUILTIN_PARAMS.includes(name));
   }
 
   with(changes) {

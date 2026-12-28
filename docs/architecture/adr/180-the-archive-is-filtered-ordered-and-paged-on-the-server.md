@@ -115,8 +115,8 @@ what the browser found. `tests/test_archive_filter.py` checks each rule, a lette
 - The search of the archive reads the texts; the board's search still reads the title and the number only (ADR-091).
 - The lane filter offers *Lane deleted* although a lane that archived cards came from cannot be deleted today (they still count as its cards);
   it finds the cards of lanes that went before that rule, and costs nothing.
-- `labels.tasks_with_all` and the archive's browser search (`SORTS`, `searchText`, `archiveMatches`, `archiveRank`) are unused and in the
-  quarantine. The frame's list in the browser (`search`, `sorts`, `matches`, `rank`) has no page any more; it stays as a documented way of the
+- `labels.tasks_with_all` and the archive's browser search (`SORTS`, `searchText`, `archiveMatches`, `archiveRank`) were unused, waited in the
+  quarantine and are removed. The frame's list in the browser (`search`, `sorts`, `matches`, `rank`) has no page any more; it stays as a documented way of the
   frame.
 - Open: the new parameters on `/api/v1/artifacts` and `list_artifacts`; the title of the status filter is *Status* even when the owner renamed the
   field (ADR-097); more filters when the owner misses one.

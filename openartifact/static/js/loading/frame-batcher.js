@@ -68,6 +68,11 @@ export class FrameBatcher {
     this.#pending.delete(key);
   }
 
+  /** What waits for a key (`undefined` when nothing waits); a read, nothing is flushed. */
+  peek(key) {
+    return this.#pending.get(key);
+  }
+
   has(key) {
     return this.#pending.has(key);
   }

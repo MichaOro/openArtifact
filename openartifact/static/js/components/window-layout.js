@@ -13,7 +13,7 @@ import { ActionMenu } from "./action-menu.js";
 import { ArrangeView } from "./layout-arrange.js";
 import { sameLayout, toLayout } from "./layout-model.js";
 import { icon } from "./icons.js";
-import { request } from "../http.js";
+import { fetchChecked, request } from "../http.js";
 import { t } from "../i18n.js";
 
 const menu = new ActionMenu();
@@ -199,7 +199,7 @@ export class WindowLayout {
   }
 
   async #export() {
-    const response = await fetch(`/api/ui-layouts/${this.window}/export`);
+    const response = await fetchChecked(`/api/ui-layouts/${this.window}/export`);
     if (!response.ok) return;
     const link = make("a");
     const url = URL.createObjectURL(await response.blob());

@@ -15,10 +15,7 @@ import httpx
 import pytest
 from playwright.sync_api import Page, Route, expect
 
-from tests.e2e.helpers import Board, settle
-
-#: The classic scripts that run before the first paint on every page (theme.js, nav-section.js, assistant/early.js): they are the first paint's, not held.
-BEFORE_PAINT = re.compile(r"/js/(theme|nav-section|assistant/early)\.js")
+from tests.e2e.helpers import Board, Held, settle
 
 #: Everything of the structure the server knows, read from the page: the navigation, the personal settings' tab list and the lanes.
 STRUCTURE = """
@@ -57,28 +54,6 @@ STRUCTURE = """
   };
 }
 """
-
-
-class Held:
-    """The scripts of the page, held on their way until :meth:`release`: the page then is what the server sent, drawn with its stylesheets."""
-
-    def __init__(self, page: Page) -> None:
-        self.page = page
-        self.routes: list[Route] = []
-        self.holding = True
-        page.route(re.compile(r"/static/.*\.m?js(\?.*)?$"), self._handle)
-
-    def _handle(self, route: Route) -> None:
-        if self.holding and not BEFORE_PAINT.search(route.request.url):
-            self.routes.append(route)
-        else:
-            route.continue_()
-
-    def release(self) -> None:
-        self.holding = False
-        for route in self.routes:
-            route.continue_()
-        self.routes.clear()
 
 
 def _first_paint(page: Page, url: str) -> tuple[Held, dict[str, Any]]:
@@ -189,6 +164,55 @@ def test_the_board_is_drawn_once_with_its_collapsed_lanes_their_widths_and_their
         "the folded lane is as wide as the folded navigation, from CSS alone"
     )
     _unchanged(page, held, first, board.settled, viewport)
+
+
+def test_a_lane_header_keeps_what_the_server_drew_until_the_lanes_are_read(
+    board: Board, collapsed_navigation: None, viewport: tuple[int, int]
+) -> None:
+    """The settings of the headers (``/api/board/lane-header``) and the lanes (``/api/lanes``) are two reads, and either may answer first. A lane is named
+    by its id in the settings; the id of a lane of the server's page is known to the board from its markup, so an answer of the settings that comes
+    before the lanes must not draw the headers with the default (every element shown) and then take it back."""
+    _configure_board(board)
+    page = board.page
+    held: list[Route] = []
+    holding = True
+
+    def hold_lanes(route: Route) -> None:
+        if holding and route.request.method == "GET":
+            held.append(route)
+        else:
+            route.continue_()
+
+    page.route(re.compile(r"/api/lanes(\?.*)?$"), hold_lanes)
+    with page.expect_response(
+        lambda r: r.url.endswith("/api/board/lane-header") and r.request.method == "GET"
+    ):
+        page.goto(board.base_url)
+    board.settled()
+    # the answer of the settings is applied in the next frame at the latest
+    page.evaluate(
+        "() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))"
+    )
+    assert held, "the lanes are held on their way: the settings were read first"
+    lane = page.locator(f"[data-lane='{board.lane_id('in_progress')}'] .lane__header")
+    drawn = [
+        lane.locator(selector).is_visible()
+        for selector in (
+            ".lane__count",
+            "[data-lane-sort]",
+            "[data-create-task]",
+            "[data-lane-collapse]",
+        )
+    ]
+    assert drawn == [False, False, False, True], (
+        "the header shows what its lane chose, not the default"
+    )
+    holding = False
+    for route in held:
+        route.continue_()
+    board.settled()
+    settle(page)
+    assert page.evaluate(STRUCTURE)["lanes"][1]["header"]["shown"][:4] == drawn
 
 
 def test_the_personal_settings_show_their_tabs_at_once_and_ask_for_the_runtimes_only_when_that_tab_opens(

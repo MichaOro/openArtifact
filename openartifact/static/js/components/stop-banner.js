@@ -1,6 +1,6 @@
 /* The banner at the top centre of every page while STOP is on (ADR-076): "Pipeline processing is stopped", a second line, and
- * a button that switches STOP off when the switch is offered. The markup is in templates/base.html; the state comes from
- * stop-state.js (read on load, then the event stream). */
+ * a button that switches STOP off when the switch is offered. The markup is in templates/components/shell_state.html, drawn visible by the server while STOP is on (it needs no script); the state comes from
+ * stop-state.js (the first HTML, then the event stream; a reconnect reads it). */
 import { t } from "../i18n.js";
 import { followStop, setStop, subscribeStop } from "./stop-state.js";
 

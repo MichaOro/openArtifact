@@ -97,8 +97,13 @@ export class FormView {
     return !Object.keys(messages).length;
   }
 
+  /** The controls that carry a key: one, or several when a field draws more than one (an optional number: its switch, then its number). */
+  #carrying(key) {
+    return [...this.host.querySelectorAll(`[data-focus-key="${CSS.escape(key)}"], [data-field-key="${CSS.escape(key)}"]`)];
+  }
+
   focus(key) {
-    this.host.querySelector(`[data-focus-key="${CSS.escape(key)}"], [data-field-key="${CSS.escape(key)}"]`)?.focus();
+    this.#carrying(key)[0]?.focus();
   }
 
   #change(key, value) {
@@ -214,12 +219,14 @@ export class FormView {
     const key = el.dataset?.focusKey ?? el.dataset?.fieldKey;
     if (!key) return null;
     const text = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement;
-    return { key, start: text ? el.selectionStart : null, end: text ? el.selectionEnd : null };
+    // `place`: which of the controls with this key it is, so that the second one of a field gets the focus back, not the first
+    return { key, place: this.#carrying(key).indexOf(el), start: text ? el.selectionStart : null, end: text ? el.selectionEnd : null };
   }
 
   #restore(focus) {
     if (!focus) return;
-    const el = this.host.querySelector(`[data-focus-key="${CSS.escape(focus.key)}"], [data-field-key="${CSS.escape(focus.key)}"]`);
+    const carrying = this.#carrying(focus.key);
+    const el = carrying[focus.place] ?? carrying[0]; // the control is gone (a number whose switch is off): the first one of the field
     if (!el) return;
     el.focus({ preventScroll: true });
     if (focus.start !== null && el.setSelectionRange) {

@@ -108,9 +108,10 @@ class ExecutionsPage {
     window.addEventListener("popstate", () => this.#apply(Filters.fromSearch(window.location.search, this.parts.params)));
   }
 
-  start() {
+  /** @param {Promise<object>|null} first the first page, when it was asked for before the parts were there (it is for `this.filters`) */
+  start(first = null) {
     this.#show(this.filters);
-    return this.load();
+    return this.load({ first });
   }
 
   // ── filters ─────────────────────────────────────────────────────────
@@ -136,12 +137,12 @@ class ExecutionsPage {
   // ── loading ─────────────────────────────────────────────────────────
 
   /** The first page for the current filters; a failed request keeps what is shown. Also "Reload" and Retry. */
-  async load({ focusFirst = false } = {}) {
+  async load({ focusFirst = false, first = null } = {}) {
     window.clearTimeout(this.timers.reload);
     const token = ++this.token;
     this.list.setAttribute("aria-busy", "true");
     try {
-      const page = await listAllExecutions(this.filters.toQuery({ limit: this.pageSize }));
+      const page = await (first ?? listAllExecutions(this.filters.toQuery({ limit: this.pageSize })));
       if (token !== this.token) return;
       this.table.replace(page.items);
       this.#clearSelection();
@@ -432,16 +433,27 @@ class ExecutionsPage {
 }
 
 const handlers = { onDelete: () => {}, onStop: () => {}, reload: () => {} };
+// The first page is asked for at once when the address holds only names of the built-in filters; the parts (modules of other distributions)
+// load beside the request, and the table is drawn once, when both are there. An address with another name waits for the parts (their filters).
+const pageSize = Number(root.dataset.pageSize) || 50;
+const early = Filters.builtinOnly(window.location.search) ? listAllExecutions(Filters.fromSearch(window.location.search).toQuery({ limit: pageSize })) : null;
+early?.catch(() => {}); // a failure is shown by `load` when it reads the answer; until then it is not an unhandled rejection
 const parts = await loadParts({ t, request, reload: () => handlers.reload(), onDelete: (e) => handlers.onDelete(e), onStop: (e) => handlers.onStop(e) });
 const page = new ExecutionsPage(parts, handlers);
-page.start().then(() => {
+page.start(early).then(() => {
   let connected = false;
+  let stopped = false; // the notice of a stream that is down shows only while it is down
   connectEvents({
     onEvent: (type, data) => page.handleEvent(type, data),
     onOpen: () => {
+      if (stopped) page.alert.hide();
+      stopped = false;
       if (connected) page.resync();
       connected = true;
     },
-    onClosed: () => page.alert.show(t("execution.flow_page.live_updates_stopped_reload_page")),
+    onClosed: () => {
+      stopped = true;
+      page.alert.show(t("execution.flow_page.live_updates_stopped_reload_page"));
+    },
   });
 });

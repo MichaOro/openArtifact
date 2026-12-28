@@ -49,7 +49,7 @@ import { nodeWindowOf } from "./node-window-model.js";
 import "./conditions-panel.js"; // fills the node window for the If node (each kind that has the window is imported here)
 import "./edit-fields-panel.js"; // ... and for the Edit Fields node
 import "./switch-panel.js"; // ... and for the Switch node
-import { flushDirty } from "./persist-policy.js";
+import { flushDirty, trackSave } from "./persist-policy.js";
 import { rememberPipeline, setupBack, setupBackToAgent, setupBackToGuard } from "./navigation.js";
 import { EditorGuards } from "./guards.js";
 import { loadSchema as loadGuardSchema } from "../guards/editor-window.js";
@@ -816,13 +816,20 @@ export class GraphEditor {
     value = new ReferenceNames(() => [...this.nodes.values()]).storedValue(value);
     let updated;
     try {
-      updated = await this.model.updateNode(node.id, inConfig ? { config: { [setting.key]: value } } : { [setting.key]: value });
-      // a reload may have replaced the node while the text was typed: both the node of the control and the current one take it
-      for (const holder of new Set([node, this.nodes.get(node.id)])) {
-        if (!holder) continue;
-        if (inConfig) holder.config = updated.config;
-        else holder[setting.key] = updated[setting.key];
-      }
+      // tracked (persist-policy.js) from the request until the node the page holds has the answer, and not beyond: whoever reads a setting waits for it (the history of the Mapping tab),
+      // and what is done below may itself wait for the writes on their way
+      updated = await trackSave(
+        (async () => {
+          const answer = await this.model.updateNode(node.id, inConfig ? { config: { [setting.key]: value } } : { [setting.key]: value });
+          // a reload may have replaced the node while the text was typed: both the node of the control and the current one take it
+          for (const holder of new Set([node, this.nodes.get(node.id)])) {
+            if (!holder) continue;
+            if (inConfig) holder.config = answer.config;
+            else holder[setting.key] = answer[setting.key];
+          }
+          return answer;
+        })(),
+      );
     } catch (error) {
       return error.detail ?? Object.values(error.fieldErrors ?? {})[0] ?? error.message;
     }

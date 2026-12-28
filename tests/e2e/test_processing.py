@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
-import httpx
-from playwright.sync_api import expect
+import re
 
-from tests.e2e.helpers import Board
+import httpx
+from playwright.sync_api import Route, expect
+
+from tests.e2e.helpers import Board, eventually
 from tests.helpers import build_pipeline, slow_pipeline
 
 DASH = "\u2013"  # what an empty rail entry shows
@@ -83,3 +85,87 @@ def test_the_rail_picks_a_pipeline_stage_and_action_with_the_first_ones_filled_i
         "B stage 1"
     )  # a new pipeline: its first stage, not the old choice
     expect(dialog.rail("pipeline")).to_have_attribute("aria-label", "Pipeline: Flow B")
+
+
+def test_a_board_opened_while_a_run_works_reads_the_summary_rows_and_shows_the_state_and_the_resume(
+    board: Board, api: httpx.Client
+) -> None:
+    """The runs of the board come as summary rows (``view=board``: no steps, no stages); the card still shows the run, is locked while it
+    works and, once stopped, the rail offers to start again where the run stood."""
+    pipeline = slow_pipeline(api, stage_name="Gap analysis")
+    task = board.create("Item")
+    api.post(
+        f"/api/tasks/{task['id']}/run", json={"pipeline_id": pipeline["id"]}
+    ).raise_for_status()
+    answers: list[dict[str, object]] = []
+    board.page.on(
+        "response",
+        lambda response: (
+            answers.append({"url": response.url, "rows": response.json()})
+            if response.url.split("?")[0].endswith("/api/runs") and response.ok
+            else None
+        ),
+    )
+    board.open()
+    line = board.card("Item").locator(".task-card__run")
+    expect(line).to_have_text("Gap analysis · running")
+    expect(board.card("Item")).to_have_class(re.compile("task-card--locked"))
+    assert answers and all(a["url"].endswith("/api/runs?view=board") for a in answers)  # type: ignore[attr-defined]
+    for answer in answers:
+        assert answer["rows"] and all(
+            "node_results" not in row and "stages" not in row
+            for row in answer["rows"]  # type: ignore[attr-defined]
+        )
+
+    api.post(f"/api/tasks/{task['id']}/run/stop").raise_for_status()
+    board.page.reload()
+    expect(board.card("Item").locator(".task-card__run")).to_have_text("Gap analysis · stopped")
+    dialog = board.open_card("Item")
+    expect(dialog.rail("pipeline")).to_contain_text("Flow")
+    expect(dialog.rail("stage")).to_contain_text("Gap analysis")
+    expect(dialog.root.locator('[data-card-action="run"]')).to_contain_text("Start processing")
+
+
+def test_a_run_that_begins_while_the_event_stream_is_still_opening_is_on_the_board_once_it_has_opened(
+    board: Board, api: httpx.Client
+) -> None:
+    """The board asks for its runs together with the cards, before the event stream has opened. A run that begins between that read and the
+    stream's opening is in no answer and in no event: the read at the stream's first opening is what shows it."""
+    pipeline = slow_pipeline(api, stage_name="Gap analysis")
+    task = board.create("Item")
+    held: list[Route] = []
+    board.page.route(
+        "**/api/events*", lambda route: held.append(route)
+    )  # the stream's opening is held
+    answers: list[list[object]] = []
+    board.page.on(
+        "response",
+        lambda response: (
+            answers.append(response.json())
+            if response.url.split("?")[0].endswith("/api/runs") and response.ok
+            else None
+        ),
+    )
+    board.page.goto(board.base_url)
+    expect(board.card("Item")).to_be_visible()
+    # the handlers above only run while a Playwright call is pending: the poll pauses through the page (a plain sleep never lets them run,
+    # and the early answer may come after the card is drawn)
+    eventually(lambda: len(answers) >= 1 and len(held) >= 1, True, 15, page=board.page)
+    assert answers == [
+        []
+    ]  # the early read came with the cards, while the stream was not open: it knows no run
+
+    api.post(
+        f"/api/tasks/{task['id']}/run", json={"pipeline_id": pipeline["id"]}
+    ).raise_for_status()
+    for route in held:
+        # The stream opens now, and stays silent: no frame, and no reconnect for ten minutes. A run.updated event or a second open
+        # would show the run as well, so only the read at the first opening can.
+        route.fulfill(
+            status=200,
+            headers={"content-type": "text/event-stream", "cache-control": "no-store"},
+            body="retry: 600000\n\n",
+        )
+
+    expect(board.card("Item").locator(".task-card__run")).to_have_text("Gap analysis · running")
+    expect(board.card("Item")).to_have_class(re.compile("task-card--locked"))

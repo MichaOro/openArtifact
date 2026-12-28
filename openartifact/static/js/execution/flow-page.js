@@ -427,13 +427,19 @@ loadNodeTypes()
   .then(() => page.load())
   .then(() => {
     let connected = false;
+    let stopped = false; // the notice of a stream that is down shows only while it is down
     return connectEvents({
       onEvent: (type, data) => page.handleEvent(type, data),
       onOpen: () => {
+        if (stopped) page.alert.hide();
+        stopped = false;
         if ((connected || page.model?.execution.status === "running") && page.model) page.load(); // a reconnect (or a run that went on meanwhile): what was missed is not replayed
         connected = true;
       },
-      onClosed: () => page.alert.show(t("execution.flow_page.live_updates_stopped_reload_page")),
+      onClosed: () => {
+        stopped = true;
+        page.alert.show(t("execution.flow_page.live_updates_stopped_reload_page"));
+      },
     });
   })
   .catch(() => page.alert.show(t("execution.flow_page.page_could_not_be_loaded"), { retry: true }));

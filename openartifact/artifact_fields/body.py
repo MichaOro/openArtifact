@@ -29,6 +29,8 @@ ELLIPSIS = "…"
 _MARK = "${card."
 #: What a body reads as, token by token: a run of text, a card reference, a lone ``$``, or white space.
 _TOKEN = re.compile(r"\$\{card\.([a-z][a-z0-9_]{0,31})\}|[^\s$]+|\$|\s+")
+#: The pieces a text is counted in: a run of non-white space (a word, or part of one) or a run of white space.
+_PIECE = re.compile(r"\S+|\s+")
 #: What a body must not contain of itself, and what is built into every artifact.
 SELF_NAMES = frozenset({"body", "text"})
 
@@ -72,19 +74,26 @@ class _Budget:
         if self.left is None:
             out.append(text)
             return
-        for piece in re.finditer(r"\S+|\s+", text):
-            token = piece[0]
-            if token.isspace():
-                if self.in_word:
-                    self.in_word = False
-                out.append(token)
-                continue
-            if not self.in_word:
-                if self.left <= 0:
-                    self.cut = True
-                    return
-                self.left -= 1
-                self.in_word = True
+        for piece in _PIECE.finditer(text):
+            self.write_piece(out, piece[0])
+            if self.cut:
+                return
+
+    def write_piece(self, out: list[str], token: str) -> None:
+        """Append one piece (a run of white space, or a run of other characters, which is a word or part of one) as :meth:`write` does for each
+        piece of a text; the token reader of ``_walk`` already hands out pieces, so it need not cut them again."""
+        if self.left is None:
+            out.append(token)
+        elif token.isspace():
+            self.in_word = False
+            out.append(token)
+        elif self.in_word:
+            out.append(token)
+        elif self.left <= 0:
+            self.cut = True
+        else:
+            self.left -= 1
+            self.in_word = True
             out.append(token)
 
 
@@ -96,7 +105,7 @@ def _walk(body: str, card: Mapping[str, Any], words: int | None) -> tuple[str, i
     for match in _TOKEN.finditer(body):
         name = match[1]
         if name is None:
-            budget.write(out, match[0])
+            budget.write_piece(out, match[0])  # a token that is no reference is one piece already
         else:
             known, text = _value_of(name, card)
             if known:

@@ -98,10 +98,12 @@ export class RuntimeCard {
   /**
    * @param {HTMLElement} root the card: [data-runtime-select], [data-runtime-notice] and the settings group's markup
    * @param {{onChange: () => void, inputs?: () => {name: string, source?: string}[]}} hooks called when the user changed something of the card; `inputs`: the inputs the agent
-   *   declares (the repository may take its value from one: "From the run")
+   *   declares (the repository may take its value from one: "From the run"); `loadModels(id)`: reads the models of a provider of the application (the list holds
+   *   its rows without them) and resolves when they are on the row
    */
-  constructor(root, { onChange, inputs = () => [] }) {
+  constructor(root, { onChange, inputs = () => [], loadModels = async () => {} }) {
     this.root = root;
+    this.loadModels = loadModels;
     this.onChange = onChange;
     this.declaredInputs = inputs;
     this.catalog = null;
@@ -359,8 +361,12 @@ export class RuntimeCard {
   }
 
   /** The model source was chosen: the settings of the others go, those of this one are added. The model is another one with another source, so it starts again. */
-  #sourceChanged(value) {
+  async #sourceChanged(value) {
     const source = value === CHOICE_FREE ? SOURCE_FREE : value === CHOICE_OWN ? SOURCE_OWN : SOURCE_MAINTAINED;
+    if (source === SOURCE_MAINTAINED && value) {
+      await this.loadModels(value); // the suggestions are its models
+      if (this.sourceSelect.value !== value) return; // another choice came while they were read
+    }
     if (source === this.source && source === SOURCE_MAINTAINED) {
       this.providerId = value; // another provider of the application: the models follow, the model stays unless it is empty
       this.#providerPicked();

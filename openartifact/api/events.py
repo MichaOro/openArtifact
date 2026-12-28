@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import json
+from collections.abc import Awaitable, Callable
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 
 from openartifact.api.contract import GATED, errors
-from openartifact.api.deps import EventBusDep
+from openartifact.api.deps import EventBusDep, get_artifacts
 from openartifact.events import event_stream
 from openartifact.security import current_session
 from openartifact_core.events import StreamCheck
@@ -30,6 +32,23 @@ def _session_check(request: Request) -> StreamCheck | None:
     return check
 
 
+def _opening(request: Request, stop: str | None) -> Callable[[], Awaitable[str | None]] | None:
+    """What a page that carries the switch's state in its first HTML (``stop`` is the ``mark`` it came with) is told when the stream opens:
+    the state, if it is not the one the page shows. The stream is subscribed by then, so a change between the page and the stream
+    reaches the page either here or as an event."""
+    if not stop:
+        return None
+
+    async def opening() -> str | None:
+        state = await get_artifacts(request).stop_switch_state()
+        if state.mark() == stop:
+            return None
+        payload = json.dumps({"stop": state.model_dump(mode="json")}, separators=(",", ":"))
+        return f"event: settings.changed\ndata: {payload}\n\n"
+
+    return opening
+
+
 @router.get(
     "/events",
     summary="Stream board events",
@@ -39,11 +58,21 @@ def _session_check(request: Request) -> StreamCheck | None:
             "description": "A server-sent event stream (``event:`` name, ``data:`` JSON).",
             "content": {"text/event-stream": {"schema": {"type": "string"}}},
         },
-        **errors(503),
+        **errors(422, 503),
     },
 )
 async def stream_events(
-    bus: EventBusDep, check: Annotated[StreamCheck | None, Depends(_session_check)] = None
+    request: Request,
+    bus: EventBusDep,
+    check: Annotated[StreamCheck | None, Depends(_session_check)] = None,
+    stop: Annotated[
+        str | None,
+        Query(
+            max_length=64,
+            description="The state of the emergency stop the page was rendered with (its ``mark``). When the state differs as the stream "
+            "opens, a ``settings.changed`` with ``stop`` is the first frame, so the page does not have to read it again.",
+        ),
+    ] = None,
 ) -> StreamingResponse:
     """Stream the application's events, each with its ``event:`` name and a JSON ``data:`` payload. The browser listens
     to every name in this first list (``EVENT_TYPES`` in ``static/js/tasks/events.js``; ``tests/test_event_contract.py``
@@ -118,7 +147,7 @@ async def stream_events(
     if bus.full:
         raise HTTPException(503, "Too many open event streams")
     return StreamingResponse(
-        event_stream(bus, check=check),
+        event_stream(bus, check=check, opening=_opening(request, stop)),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no"},
     )

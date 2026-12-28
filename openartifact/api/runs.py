@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Response
+from fastapi import APIRouter, Query, Response
+from fastapi.responses import JSONResponse
 
 from openartifact.api.contract import GATED, STARTED_OR_QUEUED, accepted_if_queued, errors
 from openartifact.api.deps import EngineDep, ServiceDep, SessionDep
@@ -24,9 +25,30 @@ from openartifact.tasks.schemas import (
 router = APIRouter(prefix="/api", tags=["runs"], responses=GATED)
 
 
-@router.get("/runs", response_model=list[RunRead], summary="List runs")
-async def list_runs(session: SessionDep, engine: EngineDep) -> list[RunRead]:
+@router.get(
+    "/runs",
+    response_model=list[RunRead],
+    summary="List runs",
+    responses=errors(422),
+)
+async def list_runs(
+    session: SessionDep,
+    engine: EngineDep,
+    view: Annotated[
+        Literal["full", "board"],
+        Query(
+            description="``board``: a summary row each, only what the board reads (where the run is, its state and where to start again; "
+            "no ``stages``, no ``node_results``). ``full`` (default): every run with its stages and its newest steps."
+        ),
+    ] = "full",
+) -> list[RunRead] | JSONResponse:
     """Every run: the state of the artifacts that were processed."""
+    if (
+        view == "board"
+    ):  # the rows of ``RunBoardRead``; a response of its own, so the documented answer stays the default one
+        return JSONResponse(
+            [row.model_dump(mode="json") for row in await engine.list_board(session)]
+        )
     return await engine.list_all(session)
 
 

@@ -67,7 +67,7 @@ class RuleSchemaRead(BaseModel):
     variables: list[GuardVariableRead] = []
 
 
-def _schema_data(purpose: str) -> dict[str, Any]:
+def schema_data(purpose: str) -> dict[str, Any]:
     data = SCHEMAS[purpose].to_data()
     data["variables"] = guard_variables.to_data() if purpose == "guard" else []
     return data
@@ -83,7 +83,7 @@ async def list_schemas() -> list[dict[str, Any]]:
     """Per purpose (``retention``, ``guard``, the planned ``lane``): the fields a condition may test (key, value
     kind, operators, options, bounds) and the consequences (``available: false`` with ``needs`` for one that is
     not built yet); the guard's also the values its own action reads (``variables``)."""
-    return [_schema_data(purpose) for purpose in SCHEMAS]
+    return [schema_data(purpose) for purpose in SCHEMAS]
 
 
 @router.get(
@@ -97,4 +97,4 @@ async def get_schema(purpose: str) -> dict[str, Any]:
     ``${var.guard_*}``, each with its type, its label and when it is there."""
     if purpose not in SCHEMAS:
         raise HTTPException(status_code=404, detail="Unknown rule schema")
-    return _schema_data(purpose)
+    return schema_data(purpose)

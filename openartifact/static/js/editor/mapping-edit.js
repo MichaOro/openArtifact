@@ -43,6 +43,7 @@ export class MappingEdit {
     this.canvas = canvas;
     this.select = select;
     this.history = new MappingHistory();
+    this.ordered = Promise.resolve(); // the step asked for last: the next one starts when it has finished
     this.bar = bar;
     this.undoButton = bar?.querySelector("[data-mapping-undo]") ?? null;
     this.redoButton = bar?.querySelector("[data-mapping-redo]") ?? null;
@@ -88,8 +89,22 @@ export class MappingEdit {
     return this.saveSetting(this.nodes.get(nodeId), { key, stored_in: "config" }, value);
   }
 
+  /** Run a step (Remove, Edit, Create, Undo, Redo) when the one asked for before it has finished, whatever it did: steps take effect in the order they were asked for, so that one never reads what the one before is still writing. */
+  #inOrder(run) {
+    const result = this.ordered.then(run);
+    this.ordered = result.then(
+      () => {},
+      () => {},
+    );
+    return result;
+  }
+
   /** Take one reference out of the setting that holds it (or out of the place of a guard attached to the node). */
-  async removeReference(occurrence) {
+  removeReference(occurrence) {
+    return this.#inOrder(() => this.#removeReference(occurrence));
+  }
+
+  async #removeReference(occurrence) {
     await flushDirty(); // text typed in a field and not left yet is saved first: the write below replaces one setting, but never one that is behind
     const node = this.nodes.get(occurrence.reader);
     const now = node ? this.#read(node.id, occurrence.key) : { found: false };
@@ -115,7 +130,11 @@ export class MappingEdit {
    *   the id of a place of the target, `name` the name the user gave to a new field or row (null: the suggested one)
    * @returns {Promise<{ok: true}|{ok: false, message: string}>} `message` says why nothing was written (the picker shows it and keeps its choice)
    */
-  async createReference({ sourceId, targetId, placeId, entry, name = null }) {
+  createReference(what) {
+    return this.#inOrder(() => this.#createReference(what));
+  }
+
+  async #createReference({ sourceId, targetId, placeId, entry, name = null }) {
     await flushDirty(); // text typed in a field and not left yet is saved first: the place is read after it
     const node = this.nodes.get(targetId);
     const place = node ? this.placesOf(node).places.find((each) => each.id === placeId) : null;
@@ -142,7 +161,11 @@ export class MappingEdit {
    *   reference stands in now, `expected` the patches the picker showed (a change of the settings meanwhile is refused)
    * @returns {Promise<{ok: true, lineId?: string}|{ok: false, message: string}>} `message` says why nothing was written (the picker shows it and keeps its choice)
    */
-  async editReference({ occurrence, sourceId, targetId, placeId, entry, changed, name = null, expected = null }) {
+  editReference(what) {
+    return this.#inOrder(() => this.#editReference(what));
+  }
+
+  async #editReference({ occurrence, sourceId, targetId, placeId, entry, changed, name = null, expected = null }) {
     await flushDirty(); // text typed in a field and not left yet is saved first: the places are read after it
     const source = this.nodes.get(sourceId);
     const plan = planEdit({ occurrence, entry, changed, nodes: this.nodes, targetId, placeId, placesOf: this.placesOf, sourceName: source ? displayName(source) : "", name });
@@ -203,7 +226,11 @@ export class MappingEdit {
   }
 
   /** Undo the last mapping change (`"undo"`) or do the last undone one again (`"redo"`); the user is told what happened. */
-  async step(which) {
+  step(which) {
+    return this.#inOrder(() => this.#step(which));
+  }
+
+  async #step(which) {
     if (!this.canvas.mapping.on) return;
     await flushDirty();
     const result = await this.history[which]({ read: (nodeId, key) => this.#read(nodeId, key), write: (nodeId, key, value) => this.#write(nodeId, key, value) });

@@ -144,6 +144,23 @@ class RunRead(BaseModel):
     updated_at: UtcDateTime
 
 
+class RunBoardRead(BaseModel):
+    """A run as the board reads it (``GET /api/runs?view=board``): where it is and in which state, without the stages and the steps.
+
+    Exactly the fields the board's scripts read of a run (``tests/test_runs_board_view.py`` pins them to the code); the dialog of a
+    card reads the whole run when it opens.
+    """
+
+    task_id: str
+    root_pipeline_id: str | None
+    pipeline_name: str
+    resume_stage_id: str | None
+    resume_action_id: str | None
+    status: RunStatus
+    stage_name: str | None
+    action_name: str | None
+
+
 class ExecutionRead(BaseModel):
     """One execution (a run attempt) of an artifact, as the history list shows it: no steps, no outputs.
 

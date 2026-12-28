@@ -26,6 +26,7 @@ from openartifact.relay.server import relay_listening
 from openartifact.relay.tokens import RelayRecord
 from openartifact.version import __version__
 from openartifact.web.assets import install_assets, static_files
+from openartifact.web.catalogue_assets import generate_catalogues
 from openartifact.web.generated import GeneratedFiles
 from openartifact.web.i18n_assets import generate_dictionaries
 from openartifact.web.navigation import build_registry
@@ -150,8 +151,12 @@ def _assemble(settings: Settings, refuse: dict[str, str]) -> FastAPI:
     asset_dirs = install_assets(app.state.core, web_templates)
     # the build of the static files, read once: every URL a page names is /static/<build>/..., cached for ever (web/static.py)
     # the files made at start (the dictionaries, ADR-190) enter the build: a release that changes only a translation changes the URLs
+    # the kinds of nodes other distributions add replace those of the application built before (ADR-131, add. 6)
+    kind_slots.activate(kind_slots.kinds_of(app.state.core))
     generated = GeneratedFiles()
     generate_dictionaries(generated)
+    # the catalogue of the kinds (what is the same for everyone, per language) is made from the kinds activated above (ADR-188)
+    setattr(app, "_node_catalogue", generate_catalogues(generated))  # noqa: B010
     static_urls = StaticUrls(generated.build(fingerprint(asset_dirs, fallback=__version__)))
     web_templates.env.globals["static_url"] = static_urls
     setattr(app, "_static_urls", static_urls)  # noqa: B010
@@ -185,8 +190,6 @@ def _assemble(settings: Settings, refuse: dict[str, str]) -> FastAPI:
     app.state.navigation = build_registry(
         app.state.core
     )  # the sidebar and the rail of the artifact dialog (ADR-066)
-    # the kinds of nodes other distributions add replace those of the application built before (ADR-131, add. 6)
-    kind_slots.activate(kind_slots.kinds_of(app.state.core))
     # a step or task that is none is found now, not when the lifespan runs (fail closed, add. 15)
     core_lifecycle.check(app.state.core)
     # the tools other distributions add for the assistant, the agents and the MCP server (ADR-131, add. 16); a refusal is the

@@ -17,6 +17,7 @@ from openartifact import i18n
 from openartifact.graph.localize import localize
 from openartifact.graph.manifest import read_placeholders
 from openartifact.graph.node_types import NODE_TYPES
+from tests.helpers import dictionary_messages
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -194,18 +195,21 @@ def test_the_page_names_its_dictionary_file_and_the_file_holds_the_texts(
     data = _dictionary(html)
     assert data["lang"] == "de" and {"code": "de", "name": "Deutsch"} in data["languages"]
     assert "messages" not in data  # not inline any more
-    assert re.fullmatch(r"/static/v[0-9a-f]{12}/i18n/de\.json", data["src"])
-    assert f'<link rel="preload" as="fetch" crossorigin="anonymous" href="{data["src"]}">' in html
+    assert re.fullmatch(r"/static/v[0-9a-f]{12}/i18n/de\.js", data["src"])
+    assert f'<script defer fetchpriority="high" src="{data["src"]}"></script>' in html
+    assert (
+        'rel="preload"' not in html
+    )  # nothing to preload: a script in the head is found by the parser
     block = re.search(r'id="i18n">(.*?)</script>', html, re.S)
     assert block and "<" not in block[1] and "</script" not in block[1]
     file = client.get(data["src"])
     assert file.status_code == 200
-    messages = file.json()
+    messages = dictionary_messages(file.text)
     assert messages["common.save"] == "Speichern"  # German
     assert messages["common.retry"] == "Erneut versuchen"
     assert any(
         "<" in text for text in messages.values()
-    )  # a file is no HTML: "Bearer <token>" needs no escape
+    )  # the script is no HTML: "Bearer <token>" is in the file (as \\u003c, see test_i18n_containers)
 
 
 def test_the_dictionary_block_is_not_a_script_for_the_csp(client: TestClient) -> None:

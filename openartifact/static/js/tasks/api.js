@@ -46,7 +46,7 @@ export const deleteTask = (id) =>
 
 const post = (url, body) => request(url, { method: "POST", body: body && JSON.stringify(body) });
 
-export const listRuns = () => request("/api/runs");
+export const listRuns = () => request("/api/runs?view=board");
 
 /** @param {string} taskId @param {{pipeline_id: string, stage_id: string, action_id: string|null}} start where to start */
 export const startRun = (taskId, start) => post(`/api/tasks/${encodeURIComponent(taskId)}/run`, start);
