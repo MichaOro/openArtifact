@@ -183,11 +183,14 @@ def test_a_loop_of_refused_calls_is_throttled_in_the_table(
         for number in range(REFUSALS_PER_MINUTE + 10):
             await box.call(f"c{number}", "nothing_like_it", "{}")
 
+    # the budget is one per minute of the clock: a loop that runs across a minute boundary would get a second one
+    now = time.time()
+    monkeypatch.setattr(time, "time", lambda: now)
     call(api, work)
     stored = [e for e in _events(api) if e["action"] == "assistant.tool_refused"]
     assert len(stored) == REFUSALS_PER_MINUTE
     # the first refusal of the next minute is stored and says how many were not stored
-    later = time.time() + 120
+    later = now + 120
     monkeypatch.setattr(time, "time", lambda: later)
     call(api, lambda: _one_more(api))
     summary = [e for e in _events(api, "events.") if e["action"] == "events.suppressed"]
