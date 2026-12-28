@@ -817,9 +817,9 @@ async function loadRuntimeLists() {
   runtimeCard.setStatuses(statuses.value ?? []);
 }
 
-/** The provider rows are replaced in place; the models of the ones the agent shows are read at once (they need the agent's own ids, so they start with it). */
-async function loadProviders(config = null) {
-  const rows = await listProviderSummary();
+/** The provider rows (read already, beside the agent) are replaced in place; the models of the ones the agent shows are read at once (they need the agent's own ids, so they start once the agent is known). */
+async function loadProviders(rowsRead, config = null) {
+  const rows = await rowsRead;
   providers.splice(0, providers.length, ...rows);
   const [main, fallback] = modelOwners(config?.provider_id, config?.fallback_provider_id);
   await needModels([main, fallback, config?.provider_id]);
@@ -828,11 +828,13 @@ async function loadProviders(config = null) {
 async function load() {
   try {
     const lists = loadRuntimeLists();
+    const rowsRead = listProviderSummary(); // asks for the rows with the agent, as its other first calls do
+    rowsRead.catch(() => {}); // awaited below once the agent is there; when the agent fails first, this is no unhandled rejection
     const detail = await getAgent(ref);
     const config = detail.draft;
     // the agent's own provider is read as soon as the agent is known, beside the rows (a provider that is not chosen needs the rows to be named: the default one)
     for (const id of [config?.provider_id, config?.fallback_provider_id]) if (id && !modelReads.has(id)) startRead(id);
-    await loadProviders(config);
+    await loadProviders(rowsRead, config);
     lists.then(() => runtimeCard.setLists({ providers }));
     banner.hide();
     root.hidden = false;
@@ -861,7 +863,7 @@ connectEvents({
         if (type === "providers.changed") {
           modelReads.clear();
           triedModels.clear();
-          await loadProviders(agent?.draft);
+          await loadProviders(listProviderSummary(), agent?.draft);
           runtimeCard.setLists({ providers });
           if (!dirty) {
             fillModelSelects(readValue("provider_id"), readValue("model"));
