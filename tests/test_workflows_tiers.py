@@ -747,3 +747,11 @@ def test_the_workflow_that_calls_the_release_grants_every_permission_a_job_of_th
     granted = {scope: levels[level] for scope, level in caller["permissions"].items()}
     missing = {scope for scope, level in asked.items() if granted.get(scope, 0) < level}
     assert not missing, f"the calling job does not grant {sorted(missing)}"
+
+
+def test_release_please_cuts_the_release_from_main_and_not_from_the_default_branch() -> None:
+    """The action takes the default branch of the repository when it is not told, and that is develop (ADR-187): it would open the
+    release pull request against develop. The releases are cut from main."""
+    steps = load("release-please.yml")["jobs"]["release-please"]["steps"]
+    action = next(s for s in steps if "release-please-action" in str(s.get("uses")))
+    assert action["with"]["target-branch"] == "main"
