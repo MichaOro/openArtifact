@@ -36,6 +36,190 @@ Every version has **one section**. Its heading is a level-2 heading with the ver
 
 The heading must be exactly `## <version> (<yyyy-mm-dd>)` with a version such as `1.2.0` (no `-rc1` or other suffix). A list has one `- ` line for each item; a long item goes on in an indented line. The newest entry comes first. A test reads this page and fails when a hand edit breaks the shape, because a heading that does not parse is not found by the assistant.
 
+## 0.8.0 (2026-12-28)
+
+### New
+- agents: accept owner/name as the repository of an external agent
+- agents: an external run brings the target into its branch and the agent resolves the conflicts (ADR-183, increment 3, package B)
+- agents: an external run sees the target of its branch with its history (ADR-183, increment 3, package A)
+- agents: base branch, branch and target from the run
+- agents: Claude Code runs through a provider that is maintained in the application
+- agents: external agents through the operator's own gateway, OpenAI-compatible for OpenCode and a bearer token for Claude Code
+- agents: external agents with a branch lifecycle and a model relay, declared Code values, Mapping inputs
+- agents: keep the CLI's error event and its last events in the step
+- agents: keep the end of a failed CLI's output in the step
+- agents: no turn limit for an external agent unless its author sets one
+- agents: OpenCode uses a provider maintained in the application through the relay
+- agents: the Agent node offers Missing branch only with a Branch and Bring in target only with a Target (ADR-183, ADR-153)
+- agents: the bridge in the job from 127.0.0.1 to the relay's socket (ADR-184)
+- agents: the provider is the first choice of an external agent
+- board: the structure facts of the board in one module, the lane filters of the card list and the archive size at first paint
+- code: declared input and output values and files
+- code: let input and output values hold a list of objects or an object
+- code: read declared output variables and rows for files
+- deploy: the volume relay-socket, read-write in the application and named to the runner (ADR-184)
+- editor: from the run in the settings of an agent node
+- editor: Model source offers a maintained provider for Claude Code
+- editor: rows for the input files, the output files and the variables
+- editor: the kind OpenCode Zen in the providers dialog, with its fixed address shown read-only (ADR-184, increment 6)
+- editor: the Model source of an external agent, with a maintained provider for OpenCode
+- engine: free time formats for ${now}, named date and a checked set of codes
+- graph: a condition of shown_when may say that the other setting is set (ADR-153, update 2026-12-13)
+- loops: an item that did not reach a node of the collect text collects nothing
+- mapping: draw a typed input reference in agent prompts too
+- mapping: keep the labels apart
+- mapping: map declared Code values and files in the Mapping tab
+- mapping: offer the declared inputs of a Trigger as sources
+- performance waves 1 and 2, the privacy headers, branch pruning once in main, and five fixes
+- privacy: a registry of stored keys, a wipe, and the reaction to a lost session
+- privacy: a stream that closed for good while the session is valid opens again
+- privacy: a wipe removes every own key that is not a preference; the restore guard has a time limit
+- privacy: the server tells the browser to keep nothing and ends a stream whose session was revoked
+- providers: a provider states the interfaces it offers (migration 0112, ADR-184)
+- providers: find the Anthropic Messages interface in the connection test
+- providers: the provider dialog has a section Interfaces (ADR-184)
+- providers: the provider kind OpenCode Zen, OpenCode's own service, for OpenCode only (ADR-184, increment 6)
+- relay: run tokens and a guarded stream for the relay of model calls
+- relay: the relay of model calls on a Unix socket, with its limits and settings
+- relay: the step of an external agent shows what its run used of the relay (ADR-184, increment 7)
+- runner: an agent job asks for the relay with a flag and the runner mounts its volume read-only (ADR-184)
+- static: ModuleGraph lazy edges, chunk closures and chunk budgets
+- static: ModuleGraph tells lazy import() edges from static ones, and chunks get budgets
+- ui: one-row settings in the runtime card and a repository from the run
+- validation: one module for the names of declared values, letters of both cases
+- workbench: make the file name of Add safe and say what was changed
+
+### Changed
+- agents: the German help of the Agent node's Repository says owner/repository, as the English one does
+- agents: the texts of the Agent node's setting for a missing branch keep the rule for node texts (ADR-183)
+- api: deleting a card, an artifact or one execution drops the cached storage status
+- api: deleting executions by hand drops the cached storage status
+- board: a card is drawn again when the chips or buttons of another distribution answer differently
+- board: a change of one card in place waits for the events that came before it
+- board: a folded lane keeps the strip the server drew until the first list of cards is drawn
+- board: a lane read that answers first is applied until the newer read answers
+- board: a lane read that answers late does not undo a newer lane change
+- board: a reconnect no longer clears the card memo, and a flush waiting for a frame moves to the timer when the tab hides
+- board: an older lane read that answers after a newer one does not undo it
+- board: only board.lanes events of the stream count against a lane read
+- board: reading a card for a live event no longer applies the waiting frame early
+- board: setWatched and setOpenQuestions catch up and write into the board's card again, as on develop
+- board: setWatched and setOpenQuestions read the flag the board knows when the waiting event carries none
+- board: the counts of the lanes stay as the server drew them until the first list of cards is drawn
+- board: the lanes of the first HTML do not overwrite newer lanes, and the lane read at the stream's open is not held back
+- board: the page draws the strip icons of a folded lane at first paint
+- board: the settings of the lane headers that answer before the lanes do not draw the default
+- board: the stream handler reads a card only after the events that came before it took effect
+- cache: drop the storage status when the retention rules delete executions, and state the CLI install bound
+- cache: state the retention-cleanup bound and test the flight identity check
+- ci: pin the one uv release 0.13.13 in ci.yml and audit.yml
+- ci: the full run is green again, and develop is the integration branch (ADR-187)
+- compression: the ETag turns weak only when the answer is compressed; ADR-188 names the middleware slot limit
+- editor: an action added while the one before is still being saved goes beside it, not on it
+- editor: an Undo in the Mapping tab waits for the save of a setting typed just before it
+- editor: an Undo in the Mapping tab waits for the save of a setting typed just before it
+- editor: close the Add setting menu when the settings are drawn again
+- editor: every write of a setting is tracked in the one save path, and a read waits for all of them
+- editor: keep the node menu inside the window
+- editor: remove an optional fields setting with its bin
+- editor: show the edge menu only on hover or selection
+- editor: steps of the Mapping tab take effect in the order they were asked for
+- editor: the contracts batch leaves out a definition of the other kind than its node claims
+- editor: the contracts batch leaves out a definition whose contract it cannot make
+- editor: the contracts batch leaves out a definition whose contract it cannot make
+- editor: the number in the address of an execution is encoded
+- events: an event stream stays open when its session check raises, and ends after three failures in a row
+- execution: an event that draws the live Trace again leaves the focus in its search
+- execution: the flow page reads the run again when an agent works that it shows as not started
+- execution: the Trace of an external agent step shows the empty state instead of throwing
+- execution: the Trace of an external agent step shows the empty state instead of throwing
+- forms: a form drawn again gives the focus back to the control that had it, not to the first one of its field
+- guards: do not shadow the uuid import with the loop variable of the lane titles
+- i18n: the dictionary is a deferred classic script, so no module waits for it at its top level
+- i18n: the dictionary script is fetched at high priority
+- i18n: the page tests expect the fetchpriority of the dictionary script
+- integrate the open fixes (#71 #76 #78 #80 #81 #82 #83 #84 #86 #87 #88 #89 #91 #92 #94)
+- js: the dictionary global and the node catalogue pass the storage scan of the privacy client
+- mapping: give the shown label an opaque surface
+- mapping: keep the labels above the lines
+- mapping: keep the mapping tab's DOM contract for the label overlay
+- nodes: bring back the warning about the text of a file in the help of the Code node's Input files
+- nodes: the German help of the Code node's Input values names the type List or object, as the English one does
+- nodes: the manifest says which kinds run a shell command
+- nodes: the manifest says which kinds run a shell command
+- perf: the wire section charges the board's runs read and the executions list to the right pages
+- privacy: an unhandled error under /static leaves as no-store
+- privacy: only the logout route clears the cache, and only a current-build file is public under /static
+- privacy: remove the old localStorage copies, scan every spelling of fetch, say what the restore guard does not do
+- privacy: the sign-in redirect keeps only the path, streams keep no-transform, and the session endpoint text says what exists
+- providers: detect the Messages interface for OpenRouter too
+- release: Release Please cuts the release from main, not from the default branch develop
+- release: Release Please cuts the release from main, not from the default branch develop
+- runtime: a job ended for its memory says so also when Docker's OOMKilled has not come
+- runtime: the entry counts the kills of the OOM killer, so a job ended for its memory says so when Docker's flag has not come
+- settings: a form is not drawn under a person, whatever arrives
+- settings: a form that waits is not drawn while the focus moves inside it
+- settings: a reader takes its own failure off the shared banner when it recovers, and the storage failure is shown again when the personal failure that replaced it recovers
+- settings: a row of the runtimes drawn again keeps the focus and its tooltip
+- settings: a storage failure does not take the banner from another reader, and a test waits for the events it is about
+- settings: a storage status that arrives does not draw a form under a person who is typing
+- settings: an event that arrives inside a save is held and the server is read again, not dropped
+- settings: drop the storage status after the run limits are refreshed, not before
+- settings: the assistant panel is not drawn under a person who has edited and not saved
+- settings: the run limits are not drawn under a person who has typed and not saved
+- settings: the Storage context follows its events without the database section, the banner keeps another reader's failure, a limit field takes the context's most
+- settings: the Storage form gets its limits when the tab is shown, also when the layout hides the database section
+- shell: a STOP change between the first HTML and the event stream reaches the page
+- shell: the route and budget goldens, the node test and the replay of the stream's first frame follow the stop mark
+- static: a dictionary under the build of an earlier release is served, not a 404
+- static: a generated file under another build leaves as no-store, the constant is NO_STORE
+- static: the import() scan skips strings and comments, and the budget rules are stricter
+- static: the mount answers no-store for everything but a real current-build file, as ADR-194 5.2 requires
+- tasks: a read of the runs never replaces a run that changed after it was asked, and the race test pumps the page
+- tasks: two label changes of one card that overlap are both kept
+- test: import re and Route in the first-paint test that the train's move of Held left out
+- tests: the card.NAME expectation names now:date
+- tests: the handbook lists the settings of the relay, the search test reads the running version
+- tests: the handbook search test reads the running version
+- tests: the quota test waits for the end of the run to forget its question
+- tests: the SQL counter counts only the statements of its own block
+- tests: type what five tests build and read (mypy strict)
+- tests: wait for the focus of the picker before the card is focused
+- the four races the CI history left open: editor adds, card labels, run_started, flow page
+- tools: the quick run chooses the goldens that hash a changed locale file, template or sampled static file
+- tools: the quick run chooses the shell golden for an English text or a template, as it does the other two goldens
+- ui: say when the runtimes cannot be read, name the server-drawn sort mark, guard a phone width
+- web: keep the key order in the node catalogue and the first answers in the HTML
+- web: restore the doc comment of the export writes in http.js
+- web: the catalogue and the first answers in the HTML keep the order of their keys
+
+### Security
+- sign-in returns to the card a link named
+- the sign-in target is built without URLSearchParams.size
+
+### Performance
+- agents: providers as rows without the model tables, models on demand
+- board: draw only what changed, once per frame, without forced reflow
+- editor: node kinds come from a cached catalogue and a small overlay
+- editor: read the contracts of a graph in one request (ADR-083)
+- editor: the pipeline and action editors read the providers when an agent inspector first draws, not at start
+- executions: ask for the first page of rows before the parts of the page have loaded
+- i18n: the dictionary is one cached file per language, not part of every page
+- integrate the open performance and privacy changes (#51 #54 #55 #56 #57 #58 #59)
+- integrate the open performance and privacy changes (#61 #62 #63 #65 #66 #67 #68 #69 #74 #79)
+- pages: the small first answers of the board, the lists, the guards page and Settings > Personal come with the HTML
+- settings: a tab of the personal settings loads its data when it is first shown
+- settings: keep the storage and runtimes status in a TtlCache and ask for storage once
+- shell: the STOP banner, the missed notifications and the startup findings come with the first HTML
+- static: serve fingerprinted files before the middleware stack, precompressed, and gzip pages and JSON
+- static: serve static files before the middleware stack, precompressed; gzip pages and JSON
+- tasks: count the statements of the board's card lists for 3 and for 30 cards, and cut the per-card text work of the preview
+- tasks: the board asks for its runs together with its cards and again when the event stream opens
+- tasks: the board asks for its runs together with its cards and again when the event stream opens
+- tasks: the board reads its runs as summary rows
+- ui: render what the server knows at first paint, not after the script
+- ui: render what the server knows at first paint, not after the script
+
 ## 0.7.0 (2026-12-13)
 
 ### New
